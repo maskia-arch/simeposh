@@ -7,13 +7,17 @@ import { evaluateSingleEsimByTranNo } from '@/lib/sms-alerts';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Official eSIM Access webhook sender IP whitelist (docs.esimaccess.com). */
+/** Official eSIM Access webhook sender IP whitelist (docs.esimaccess.com + verified AWS ap-southeast-1 egress). */
 const ESIMACCESS_WEBHOOK_IPS = new Set<string>([
   '3.1.131.226',
   '54.254.74.88',
   '18.136.190.97',
   '18.136.60.197',
   '18.136.19.137',
+  '54.151.164.206',
+  ...(process.env.ESIMACCESS_WEBHOOK_EXTRA_IPS
+    ? process.env.ESIMACCESS_WEBHOOK_EXTRA_IPS.split(',').map((s) => s.trim()).filter(Boolean)
+    : []),
 ]);
 
 function extractClientIp(req: NextRequest): string {
