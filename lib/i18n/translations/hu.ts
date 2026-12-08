@@ -1086,6 +1086,16 @@ const hu = {
   "calc_faq_a4": "A Travel fix teljes adatmennyiséget ad (például Travel Standard vagy több hálózatot nyújtó Travel Premium) meghatározott érvényességi időre napi korlát nélkül. Az Unlimited (napi korlát után 512 kbps sebességű Unlimited Eco vagy Unlimited Pro) minden nap új nagy sebességű napi keretet biztosít.",
   "calc_faq_q5": "Mi történik, ha elfogy a Travel adatmennyiségem?",
   "calc_faq_a5": "Ha egy Travel csomag fix adatkerete elfogy, a mobiladat-kapcsolat leáll. A feltölthető PureSim eSIM-ek új QR-kód nélkül bármikor bővíthetők extra adatmennyiséggel a feltöltési oldalunkon.",
+  "calc_saver_tip": "Spórolási tipp",
+  "calc_speed_full": "Napi {volume} teljes sebességgel",
+  "calc_speed_after": "utána korlátlanul {speed} sebességgel",
+  "calc_reason_eco": "Elég üzenetekhez, térképekhez, böngészéshez és zenéhez.",
+  "calc_reason_pro": "Elég alacsony minőségű streaminghez és videóhívásokhoz.",
+  "calc_reason_pro_hq": "A magas minőségű videó csak nagy sebességgel fut akadozásmentesen.",
+  "calc_reason_pro_hq_exceeds": "A magas minőségű videó csak nagy sebességgel fut akadozásmentesen. A becsült napi igényed meghaladja a legnagyobb napi csomagot.",
+  "calc_reason_eco_fallback": "Megjegyzés: Ehhez az úti célhoz nem érhető el Unlimited Pro. A napi keret után az Unlimited Eco {speed} sebességre lassul — ez kevés videóhoz és videóhívásokhoz.",
+  "calc_alt_more_highspeed": "Több nagy sebességű adat naponta",
+  "calc_alt_eco_video_warn": "Utána {speed} sebességgel folytatódik — ez kevés videóhoz és videóhívásokhoz.",
 } as const;
 export default hu;
 export type TranslationKeys = keyof typeof hu;

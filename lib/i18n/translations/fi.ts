@@ -1086,6 +1086,16 @@ const fi = {
   "calc_faq_a4": "Travel tarjoaa kiinteän kokonaisdatamäärän (kuten Travel Standard tai lisäetuja, kuten useita verkkoja, sisältävä Travel Premium) määräajaksi ilman päivärajaa. Unlimited (Unlimited Eco, jossa 512 kbps päivärajan jälkeen, tai Unlimited Pro) antaa joka päivä uuden huippunopean päiväkiintiön.",
   "calc_faq_q5": "Mitä tapahtuu, jos Travel-datani loppuu?",
   "calc_faq_a5": "Kun Travel-paketin kiinteä datamäärä on käytetty, mobiilidatayhteys katkeaa. Ladattaviin PureSim eSIM -kortteihin voi lisätä dataa milloin tahansa ilman uutta QR-koodia lataussivullamme.",
+  "calc_saver_tip": "Säästövinkki",
+  "calc_speed_full": "{volume} päivässä täydellä nopeudella",
+  "calc_speed_after": "sen jälkeen rajattomasti nopeudella {speed}",
+  "calc_reason_eco": "Riittää viesteihin, karttoihin, selailuun ja musiikkiin.",
+  "calc_reason_pro": "Riittää matalan laadun suoratoistoon ja videopuheluihin.",
+  "calc_reason_pro_hq": "Korkealaatuinen video toistuu sujuvasti vain huippunopeudella.",
+  "calc_reason_pro_hq_exceeds": "Korkealaatuinen video toistuu sujuvasti vain huippunopeudella. Arvioitu päivittäinen tarpeesi ylittää suurimman päiväpaketin.",
+  "calc_reason_eco_fallback": "Huomio: Unlimited Pro ei ole saatavilla tähän kohteeseen. Päivärajan jälkeen Unlimited Eco hidastuu nopeuteen {speed} – liian hidas videolle ja videopuheluille.",
+  "calc_alt_more_highspeed": "Enemmän huippunopeaa päivässä",
+  "calc_alt_eco_video_warn": "Jatkuu sen jälkeen nopeudella {speed} – liian hidas videolle ja videopuheluille.",
 } as const;
 export default fi;
 export type TranslationKeys = keyof typeof fi;

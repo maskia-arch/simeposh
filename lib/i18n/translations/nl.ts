@@ -1086,6 +1086,16 @@ const nl = {
   "calc_faq_a4": "Travel biedt een vast totaal datavolume (zoals Travel Standard of Travel Premium met extra's zoals meerdere netwerken) voor een vaste looptijd zonder daglimiet. Unlimited (als Unlimited Eco met 512 kbps na de daglimiet of Unlimited Pro) geeft elke dag opnieuw een dagelijks highspeed-tegoed.",
   "calc_faq_q5": "Wat gebeurt er als mijn Travel-bundel op is?",
   "calc_faq_a5": "Zodra het vaste datavolume van een Travel-pakket verbruikt is, stopt de mobiele dataverbinding. Opwaardeerbare PureSim eSIM's kun je op elk moment zonder nieuwe QR-code aanvullen via onze opwaardeerpagina.",
+  "calc_saver_tip": "Bespaartip",
+  "calc_speed_full": "{volume} per dag op volle snelheid",
+  "calc_speed_after": "daarna onbeperkt met {speed}",
+  "calc_reason_eco": "Genoeg voor berichten, kaarten, surfen en muziek.",
+  "calc_reason_pro": "Genoeg voor streaming in lage kwaliteit en videogesprekken.",
+  "calc_reason_pro_hq": "Video in hoge kwaliteit speelt alleen vloeiend af met highspeed.",
+  "calc_reason_pro_hq_exceeds": "Video in hoge kwaliteit speelt alleen vloeiend af met highspeed. Je geschatte dagverbruik ligt boven het grootste dagpakket.",
+  "calc_reason_eco_fallback": "Let op: Unlimited Pro is niet beschikbaar voor deze bestemming. Na de daglimiet vertraagt Unlimited Eco naar {speed} — te krap voor video en videogesprekken.",
+  "calc_alt_more_highspeed": "Meer highspeed per dag",
+  "calc_alt_eco_video_warn": "Gaat daarna verder met {speed} — te krap voor video en videogesprekken.",
 } as const;
 export default nl;
 export type TranslationKeys = keyof typeof nl;

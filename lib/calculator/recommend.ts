@@ -3,8 +3,15 @@
  *
  * Uses exact consumption values from `usage-catalog.ts` and strictly adheres to:
  * - 1 GB = 1024 MB
- * - Single +20% background data buffer (`mbProTag = sum * 1.20`)
+ * - Single +20% background data buffer (`mbPerDay = sum * 1.20`)
  * - Display rounding: < 1 GB -> nearest 10 MB; >= 1 GB -> GB rounded to max 1 decimal (commercial)
+ * - Unlimited throttle-based selection (no 50% threshold):
+ *   1. No video & no videocalls -> cheapest Unlimited Eco (regardless of daily volume)
+ *   2. Video in Data Saver / Auto, or Videocalls chip, or Heavy profile -> cheapest Unlimited Pro (regardless of daily volume)
+ *   3. Video in High Quality -> cheapest Pro covering daily need, else Pro with largest daily volume (never Eco fallback when Pro exists)
+ *   4. Always cheapest by total price in cents (never smallest daily volume first)
+ *   5. No Pro available for (2)/(3) -> fitting Travel Standard first, else Eco with clear throttle warning
+ * - Travel Standard vs Unlimited candidate: total price comparison (factor 1.15 for Pro scenarios)
  * - Travel Premium is NEVER recommended; only surfaced in alternatives matching volume & validity
  * - Unlimited is NEVER premium (only `unlimited_eco` or `unlimited_pro`)
  */
@@ -12,7 +19,6 @@
 import {
   BACKGROUND_MULTIPLIER,
   EXTRA_MAX_MINUTES,
-  HEAVY_VIDEO_SHARE_THRESHOLD,
   MAX_DAYS,
   MB_PER_GB,
   MIN_DAYS,
@@ -66,8 +72,10 @@ export interface UsageEstimate {
   mbPerDay: number;
   mbTotal: number;
   videoAndCallsMb: number;
-  videoShare: number;
-  isHeavyVideo: boolean;
+  hasVideo: boolean;
+  hasVideocalls: boolean;
+  isHighQualityVideo: boolean;
+  needsPro: boolean;
   displayTotal: {
     unit: 'MB' | 'GB';
     value: number;
@@ -78,10 +86,28 @@ export interface UsageEstimate {
   };
 }
 
+export type RecommendationReason =
+  | 'eco_throttle'
+  | 'pro_throttle'
+  | 'pro_high_quality'
+  | 'eco_fallback_warning'
+  | null;
+
+export type AlternativeHint = 'more_highspeed' | 'eco_video_warning' | null;
+
+export interface RecommendedAlternative {
+  offer: CalculatorOffer;
+  hint: AlternativeHint;
+}
+
 export interface RecommendationResult {
   estimate: UsageEstimate;
   recommended: CalculatorOffer | null;
+  isSaverTip: boolean;
+  recommendationReason: RecommendationReason;
+  highQualityExceedsDaily: boolean;
   alternatives: CalculatorOffer[];
+  alternativeItems: RecommendedAlternative[];
 }
 
 export function isTravelOffer(offer: CalculatorOffer): offer is CalculatorTravelOffer {
@@ -166,8 +192,10 @@ export function calculateUsage(input: UsageInput): UsageEstimate {
   const mbTotal = mbPerDay * days;
 
   const videoAndCallsMb = videoMb + videocallsMb;
-  const videoShare = baseDailyMb > 0 ? videoAndCallsMb / baseDailyMb : 0;
-  const isHeavyVideo = videoShare >= HEAVY_VIDEO_SHARE_THRESHOLD;
+  const hasVideo = videoMin > 0;
+  const hasVideocalls = videocallsMin > 0;
+  const isHighQualityVideo = hasVideo && quality === 'high';
+  const needsPro = hasVideo || hasVideocalls;
 
   return {
     days,
@@ -175,11 +203,29 @@ export function calculateUsage(input: UsageInput): UsageEstimate {
     mbPerDay,
     mbTotal,
     videoAndCallsMb,
-    videoShare,
-    isHeavyVideo,
+    hasVideo,
+    hasVideocalls,
+    isHighQualityVideo,
+    needsPro,
     displayTotal: roundDisplayVolume(mbTotal),
     displayDaily: roundDisplayVolume(mbPerDay),
   };
+}
+
+/**
+ * Always cheapest by total price in cents first; on exact price tie, larger daily highspeed wins.
+ */
+function sortUnlimitedByCheapestPrice(
+  a: CalculatorUnlimitedOffer,
+  b: CalculatorUnlimitedOffer
+): number {
+  if (a.totalPriceCents !== b.totalPriceCents) {
+    return a.totalPriceCents - b.totalPriceCents;
+  }
+  if (a.dailyMb !== b.dailyMb) {
+    return b.dailyMb - a.dailyMb;
+  }
+  return a.packageCode.localeCompare(b.packageCode);
 }
 
 /**
@@ -191,7 +237,7 @@ export function recommendTariff(
 ): RecommendationResult {
   const estimate = calculateUsage(input);
 
-  // 1. Travel candidates: strictly `travel_standard`, never `travel_premium`, never daily volume
+  // 1. Travel candidates: strictly `travel_standard`, never `travel_premium`, must cover total volume & validity
   const travelCandidates: CalculatorTravelOffer[] = offers
     .filter(
       (o): o is CalculatorTravelOffer =>
@@ -212,50 +258,60 @@ export function recommendTariff(
 
   const bestTravel = travelCandidates[0] ?? null;
 
-  // 2. Unlimited candidates: `unlimited_eco` or `unlimited_pro` with dailyMb >= mbPerDay
-  const unlimitedCandidates: CalculatorUnlimitedOffer[] = offers.filter(
+  // 2. Unlimited pools partitioned by type and sorted strictly by cheapest totalPriceCents
+  const validUnlimited = offers.filter(
     (o): o is CalculatorUnlimitedOffer =>
       isUnlimitedOffer(o) &&
       typeof o.dailyMb === 'number' &&
-      o.dailyMb >= estimate.mbPerDay &&
+      o.dailyMb > 0 &&
       typeof o.totalPriceCents === 'number' &&
       o.totalPriceCents > 0
   );
 
-  const sortUnlimited = (a: CalculatorUnlimitedOffer, b: CalculatorUnlimitedOffer): number => {
-    if (a.totalPriceCents !== b.totalPriceCents) {
-      return a.totalPriceCents - b.totalPriceCents;
-    }
-    if (a.type !== b.type) {
-      return a.type === 'unlimited_pro' ? -1 : 1;
-    }
-    if (a.dailyMb !== b.dailyMb) return a.dailyMb - b.dailyMb;
-    return a.packageCode.localeCompare(b.packageCode);
-  };
-
-  const proCandidates = unlimitedCandidates
-    .filter((o) => o.type === 'unlimited_pro')
-    .sort(sortUnlimited);
-  const ecoCandidates = unlimitedCandidates
+  const ecoOffers = validUnlimited
     .filter((o) => o.type === 'unlimited_eco')
-    .sort(sortUnlimited);
+    .sort(sortUnlimitedByCheapestPrice);
+  const proOffers = validUnlimited
+    .filter((o) => o.type === 'unlimited_pro')
+    .sort(sortUnlimitedByCheapestPrice);
 
   let bestUnlimited: CalculatorUnlimitedOffer | null = null;
-  if (estimate.isHeavyVideo) {
-    bestUnlimited = proCandidates[0] ?? ecoCandidates[0] ?? null;
+  let highQualityExceedsDaily = false;
+  let isEcoFallback = false;
+
+  if (!estimate.needsPro) {
+    // Rule 1: No video & no videocalls -> cheapest Unlimited Eco regardless of dailyMb
+    bestUnlimited = ecoOffers[0] ?? proOffers[0] ?? null;
+  } else if (!estimate.isHighQualityVideo) {
+    // Rule 2: Video (low/auto) or Videocalls or Heavy profile -> cheapest Unlimited Pro regardless of dailyMb
+    if (proOffers.length > 0) {
+      bestUnlimited = proOffers[0];
+    }
   } else {
-    const allSorted = [...unlimitedCandidates].sort(sortUnlimited);
-    bestUnlimited = allSorted[0] ?? null;
+    // Rule 3: Video in High Quality -> cheapest Pro covering daily need; else largest Pro; never Eco when Pro exists
+    if (proOffers.length > 0) {
+      const fittingPro = proOffers.filter((o) => o.dailyMb >= estimate.mbPerDay);
+      if (fittingPro.length > 0) {
+        bestUnlimited = fittingPro[0];
+      } else {
+        const largestPro = [...proOffers].sort((a, b) => {
+          if (b.dailyMb !== a.dailyMb) return b.dailyMb - a.dailyMb;
+          if (a.totalPriceCents !== b.totalPriceCents) return a.totalPriceCents - b.totalPriceCents;
+          return a.packageCode.localeCompare(b.packageCode);
+        })[0];
+        bestUnlimited = largestPro;
+        highQualityExceedsDaily = true;
+      }
+    }
   }
 
-  // 3. Decision: Travel vs Unlimited
+  // 3. Decision: Compare Travel Standard vs Unlimited candidate (Rule 5 fallback when no Pro exists)
   let recommended: CalculatorOffer | null = null;
   let runnerUp: CalculatorOffer | null = null;
 
   if (bestTravel && bestUnlimited) {
-    if (estimate.isHeavyVideo) {
-      // Heavy video/calls: prefer Unlimited as long as totalPriceCents <= 1.15 * travelPriceCents
-      // Integer arithmetic: totalPriceCents * 100 <= priceCents * 115
+    if (estimate.needsPro) {
+      // Pro scenario: prefer Unlimited Pro as long as totalPriceCents <= 1.15 * travelPriceCents
       if (bestUnlimited.totalPriceCents * 100 <= bestTravel.priceCents * 115) {
         recommended = bestUnlimited;
         runnerUp = bestTravel;
@@ -267,39 +323,79 @@ export function recommendTariff(
       recommended = bestUnlimited;
       runnerUp = bestTravel;
     } else {
-      // Lower price wins; on exact tie prefer Travel Standard (no daily speed throttle)
       recommended = bestTravel;
       runnerUp = bestUnlimited;
     }
   } else if (bestTravel) {
+    // Covers Rule 5 when no Pro exists at destination: fitting Travel Standard wins before Eco fallback
     recommended = bestTravel;
   } else if (bestUnlimited) {
     recommended = bestUnlimited;
+  } else if (estimate.needsPro && proOffers.length === 0 && ecoOffers.length > 0) {
+    // Rule 5 fallback: neither Pro nor fitting Travel Standard available -> cheapest Eco with throttle warning
+    recommended = ecoOffers[0];
+    isEcoFallback = true;
   }
 
-  // 4. Alternatives (at most 2, never duplicating recommended)
-  const alternatives: CalculatorOffer[] = [];
+  // 4. Reason & Saver-Tip metadata
+  let recommendationReason: RecommendationReason = null;
+  let isSaverTip = false;
+
+  if (recommended && isUnlimitedOffer(recommended)) {
+    if (isEcoFallback) {
+      recommendationReason = 'eco_fallback_warning';
+    } else if (estimate.isHighQualityVideo) {
+      recommendationReason = 'pro_high_quality';
+    } else if (recommended.type === 'unlimited_pro') {
+      recommendationReason = 'pro_throttle';
+    } else {
+      recommendationReason = 'eco_throttle';
+    }
+
+    isSaverTip =
+      !isEcoFallback &&
+      !estimate.isHighQualityVideo &&
+      recommended.dailyMb < estimate.mbPerDay;
+  }
+
+  // 5. Alternatives under "Other options"
+  const alternativeItems: RecommendedAlternative[] = [];
   const seenCodes = new Set<string>();
   if (recommended) seenCodes.add(recommended.packageCode);
 
-  const pushAlternative = (offer: CalculatorOffer | null | undefined) => {
-    if (!offer || alternatives.length >= 2) return;
+  const pushAlternative = (offer: CalculatorOffer | null | undefined, hint: AlternativeHint) => {
+    if (!offer || alternativeItems.length >= 3) return;
     if (seenCodes.has(offer.packageCode)) return;
     seenCodes.add(offer.packageCode);
-    alternatives.push(offer);
+    alternativeItems.push({ offer, hint });
   };
 
-  // Alternative 1: runner-up between Travel and Unlimited
-  pushAlternative(runnerUp);
+  if (recommended && isUnlimitedOffer(recommended)) {
+    // A) Cheapest Unlimited of same type whose dailyMb fully covers daily need ("more highspeed per day")
+    const sameTypePool = recommended.type === 'unlimited_pro' ? proOffers : ecoOffers;
+    const fullHighspeedSameType = sameTypePool.find(
+      (o) => o.dailyMb >= estimate.mbPerDay && o.packageCode !== recommended.packageCode
+    );
+    pushAlternative(fullHighspeedSameType, 'more_highspeed');
 
-  // Travel Premium twin: ONLY for same volume & validity as bestTravel, NEVER recommended
-  if (bestTravel) {
+    // B) When Pro is recommended: show fitting Eco with clear throttle video/videocalls warning
+    if (recommended.type === 'unlimited_pro' && ecoOffers.length > 0) {
+      pushAlternative(ecoOffers[0], 'eco_video_warning');
+    }
+
+    // C) Runner-up (Travel Standard) if present
+    pushAlternative(runnerUp, null);
+  } else if (recommended && isTravelOffer(recommended)) {
+    // Runner-up (Unlimited)
+    pushAlternative(runnerUp, null);
+
+    // Matching Travel Premium twin (same volume & validity, NEVER recommended)
     const matchingPremiums = offers
       .filter(
         (o): o is CalculatorTravelOffer =>
           o.type === 'travel_premium' &&
-          o.dataMb === bestTravel.dataMb &&
-          o.validityDays === bestTravel.validityDays &&
+          o.dataMb === recommended.dataMb &&
+          o.validityDays === recommended.validityDays &&
           typeof o.priceCents === 'number' &&
           o.priceCents > 0
       )
@@ -310,21 +406,16 @@ export function recommendTariff(
         if (a.priceCents !== b.priceCents) return a.priceCents - b.priceCents;
         return a.packageCode.localeCompare(b.packageCode);
       });
-    pushAlternative(matchingPremiums[0]);
-  }
-
-  // Optional second alternative if slot remains: opposite Unlimited tier (Pro <-> Eco)
-  if (alternatives.length < 2 && recommended && isUnlimitedOffer(recommended)) {
-    if (recommended.type === 'unlimited_eco') {
-      pushAlternative(proCandidates[0]);
-    } else {
-      pushAlternative(ecoCandidates[0]);
-    }
+    pushAlternative(matchingPremiums[0], null);
   }
 
   return {
     estimate,
     recommended,
-    alternatives,
+    isSaverTip,
+    recommendationReason,
+    highQualityExceedsDaily,
+    alternatives: alternativeItems.map((item) => item.offer),
+    alternativeItems,
   };
 }

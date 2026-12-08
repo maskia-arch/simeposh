@@ -14,7 +14,7 @@ function test(name: string, fn: () => void) {
   console.log(`  ✓ ${name}`);
 }
 
-console.log('Running Data Calculator unit tests (recommend.ts)...\n');
+console.log('Running Data Calculator unit tests (recommend.ts – Fix 1 Unlimited throttle logic)...\n');
 
 // ── 1. Exact usage calculations & 20% buffer exactly once ──────────────────
 test('Wenig (low), 7 days: 37.5 MB base -> 45 MB/day (x1.20 once) -> 315 MB -> displays 320 MB', () => {
@@ -23,7 +23,7 @@ test('Wenig (low), 7 days: 37.5 MB base -> 45 MB/day (x1.20 once) -> 315 MB -> d
   assert.equal(est.mbPerDay, 45);
   assert.equal(est.mbTotal, 315);
   assert.deepEqual(est.displayTotal, { unit: 'MB', value: 320 });
-  assert.equal(est.isHeavyVideo, false);
+  assert.equal(est.needsPro, false);
 });
 
 test('Normal (mid), 7 days: 761.5 MB base -> 913.8 MB/day -> 6396.6 MB -> displays 6.2 GB (daily 910 MB)', () => {
@@ -33,16 +33,17 @@ test('Normal (mid), 7 days: 761.5 MB base -> 913.8 MB/day -> 6396.6 MB -> displa
   assert.ok(Math.abs(est.mbTotal - 6396.6) < 1e-9);
   assert.deepEqual(est.displayDaily, { unit: 'MB', value: 910 });
   assert.deepEqual(est.displayTotal, { unit: 'GB', value: 6.2 });
-  assert.equal(est.isHeavyVideo, false);
+  assert.equal(est.needsPro, false);
 });
 
-test('Viel (high, auto), 14 days: 1493.5 MB base -> 1792.2 MB/day -> displays 1.8 GB/day, 24.5 GB total', () => {
+test('Viel (high, auto), 14 days: 1493.5 MB base -> 1792.2 MB/day -> displays 1.8 GB/day, 24.5 GB total, needsPro=true', () => {
   const est = calculateUsage({ days: 14, profile: 'high', videoQuality: 'auto' });
   assert.equal(est.baseDailyMb, 1493.5);
   assert.ok(Math.abs(est.mbPerDay - 1792.2) < 1e-9);
   assert.deepEqual(est.displayDaily, { unit: 'GB', value: 1.8 });
   assert.deepEqual(est.displayTotal, { unit: 'GB', value: 24.5 });
-  assert.equal(est.isHeavyVideo, false); // 680 / 1493.5 = 45.5% < 50%
+  assert.equal(est.needsPro, true);
+  assert.equal(est.isHighQualityVideo, false);
 });
 
 test('20% background buffer is applied strictly once (never twice)', () => {
@@ -61,22 +62,17 @@ test('Display rounding: 1 GB = 1024 MB, < 1 GB nearest 10 MB, >= 1 GB max 1 deci
   assert.deepEqual(roundDisplayVolume(1024 * 1.7501), { unit: 'GB', value: 1.8 });
 });
 
-// ── 2. Extra chips only raise, never lower ─────────────────────────────────
 test('Extra chips raise categories to max minutes and never lower existing values', () => {
   const baseMid = calculateUsage({ days: 7, profile: 'mid' });
   const withNav = calculateUsage({ days: 7, profile: 'mid', extras: ['navigation'] });
   const withSocial = calculateUsage({ days: 7, profile: 'mid', extras: ['social'] });
   const withVideo = calculateUsage({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' });
 
-  // Navigation rises from 60 min (10 MB) to 120 min (20 MB) => +10 MB base => +12 MB/day
   assert.ok(Math.abs(withNav.baseDailyMb - (baseMid.baseDailyMb + 10)) < 1e-9);
-  // Social rises from 60 min (600 MB) to 120 min (1200 MB) => +600 MB base
   assert.ok(Math.abs(withSocial.baseDailyMb - (baseMid.baseDailyMb + 600)) < 1e-9);
-  // Video rises from 0 to 120 min (1000 MB @ auto) => video share = 1000 / 1761.5 = 56.8% => schwer!
   assert.ok(Math.abs(withVideo.baseDailyMb - (baseMid.baseDailyMb + 1000)) < 1e-9);
-  assert.equal(withVideo.isHeavyVideo, true);
+  assert.equal(withVideo.needsPro, true);
 
-  // Adding every extra chip on high profile must never decrease usage
   const baseHigh = calculateUsage({ days: 7, profile: 'high', videoQuality: 'low' });
   const allExtras = calculateUsage({
     days: 7,
@@ -87,15 +83,15 @@ test('Extra chips raise categories to max minutes and never lower existing value
   assert.ok(allExtras.mbPerDay > baseHigh.mbPerDay);
 });
 
-// ── 3. Offer selection scenarios ───────────────────────────────────────────
-const DE_SAMPLE_OFFERS: CalculatorOffer[] = [
+// ── 2. Realistic DE sample offers matching live catalog ────────────────────
+const DE_OFFERS: CalculatorOffer[] = [
   {
     packageCode: 'DE_1GB_7D_STD',
     type: 'travel_standard',
     dataMb: 1 * MB_PER_GB,
     validityDays: 7,
-    priceCents: 189,
-    chip: null,
+    priceCents: 109,
+    chip: '5G',
     reloadable: true,
     url: '/tariffs/DE_1GB_7D_STD',
   },
@@ -104,7 +100,7 @@ const DE_SAMPLE_OFFERS: CalculatorOffer[] = [
     type: 'travel_premium',
     dataMb: 1 * MB_PER_GB,
     validityDays: 7,
-    priceCents: 289,
+    priceCents: 249,
     chip: '2 Netze',
     reloadable: true,
     url: '/tariffs/DE_1GB_7D_PREM',
@@ -114,196 +110,233 @@ const DE_SAMPLE_OFFERS: CalculatorOffer[] = [
     type: 'travel_standard',
     dataMb: 10 * MB_PER_GB,
     validityDays: 30,
-    priceCents: 699,
-    chip: null,
+    priceCents: 789,
+    chip: '5G',
     reloadable: true,
     url: '/tariffs/DE_10GB_30D_STD',
   },
   {
-    packageCode: 'DE_10GB_30D_PREM',
-    type: 'travel_premium',
-    dataMb: 10 * MB_PER_GB,
+    packageCode: 'DE_20GB_30D_STD',
+    type: 'travel_standard',
+    dataMb: 20 * MB_PER_GB,
     validityDays: 30,
-    priceCents: 999,
-    chip: '2 Netze',
+    priceCents: 1399,
+    chip: '5G',
     reloadable: true,
-    url: '/tariffs/DE_10GB_30D_PREM',
+    url: '/tariffs/DE_20GB_30D_STD',
   },
   {
-    packageCode: 'DE_UNL_ECO_1GB',
+    packageCode: 'DE_50GB_30D_STD',
+    type: 'travel_standard',
+    dataMb: 50 * MB_PER_GB,
+    validityDays: 30,
+    priceCents: 3129,
+    chip: '5G',
+    reloadable: true,
+    url: '/tariffs/DE_50GB_30D_STD',
+  },
+  {
+    packageCode: 'DE_ECO_500MB',
     type: 'unlimited_eco',
-    dailyMb: 1 * MB_PER_GB,
+    dailyMb: 500,
     days: 7,
-    totalPriceCents: 389,
-    chip: null,
+    totalPriceCents: 380,
+    chip: '5G',
     reloadable: true,
     url: '/unlimited/germany',
   },
   {
-    packageCode: 'DE_UNL_PRO_2GB',
+    packageCode: 'DE_ECO_1GB',
+    type: 'unlimited_eco',
+    dailyMb: 1 * MB_PER_GB,
+    days: 7,
+    totalPriceCents: 638,
+    chip: '5G',
+    reloadable: true,
+    url: '/unlimited/germany',
+  },
+  {
+    packageCode: 'DE_PRO_1GB',
+    type: 'unlimited_pro',
+    dailyMb: 1 * MB_PER_GB,
+    days: 7,
+    totalPriceCents: 766,
+    chip: '5G',
+    reloadable: true,
+    url: '/unlimited/germany',
+  },
+  {
+    packageCode: 'DE_PRO_2GB',
     type: 'unlimited_pro',
     dailyMb: 2 * MB_PER_GB,
     days: 7,
-    totalPriceCents: 649,
-    chip: null,
+    totalPriceCents: 1475,
+    chip: '5G',
+    reloadable: true,
+    url: '/unlimited/germany',
+  },
+  {
+    packageCode: 'DE_PRO_3GB',
+    type: 'unlimited_pro',
+    dailyMb: 3 * MB_PER_GB,
+    days: 7,
+    totalPriceCents: 2054,
+    chip: '5G',
     reloadable: true,
     url: '/unlimited/germany',
   },
 ];
 
-test('Reference DE 7 days Normal: recommends Unlimited Eco 1 GB/day (389c < 699c Travel 10GB)', () => {
-  const res = recommendTariff({ days: 7, profile: 'mid' }, DE_SAMPLE_OFFERS);
-  assert.equal(res.recommended?.packageCode, 'DE_UNL_ECO_1GB');
-  assert.equal(res.alternatives.length, 2);
-  assert.equal(res.alternatives[0].packageCode, 'DE_10GB_30D_STD');
-  assert.equal(res.alternatives[1].packageCode, 'DE_10GB_30D_PREM');
-});
-
-test('Reference DE 7 days Wenig (320 MB): recommends Travel Standard 1 GB, with Travel Premium twin in alternatives', () => {
-  const res = recommendTariff({ days: 7, profile: 'low' }, DE_SAMPLE_OFFERS);
+// ── 3. New Unlimited throttle-based rules (Abnahme #4–#11, #15) ────────────
+test('DE 7d Wenig (320 MB): Travel Standard 1 GB (109c) wins because cheaper & sufficient, Premium twin in alternatives', () => {
+  const res = recommendTariff({ days: 7, profile: 'low' }, DE_OFFERS);
   assert.equal(res.recommended?.packageCode, 'DE_1GB_7D_STD');
-  assert.ok(res.alternatives.some((a) => a.packageCode === 'DE_UNL_ECO_1GB'));
+  assert.equal(res.isSaverTip, false);
+  assert.equal(res.recommendationReason, null);
   assert.ok(res.alternatives.some((a) => a.packageCode === 'DE_1GB_7D_PREM' && a.chip === '2 Netze'));
 });
 
-test('No tariff fits -> recommended is null, alternatives empty', () => {
-  const tinyOffers: CalculatorOffer[] = [
+test('Without video/videocalls (DE 7d Normal): cheapest Unlimited Eco 500 MB/d (380c) with Spartipp + Eco 1 GB more_highspeed alt', () => {
+  const res = recommendTariff({ days: 7, profile: 'mid' }, DE_OFFERS);
+  assert.equal(res.recommended?.packageCode, 'DE_ECO_500MB');
+  assert.equal(res.isSaverTip, true);
+  assert.equal(res.recommendationReason, 'eco_throttle');
+  const fullAlt = res.alternativeItems.find((a) => a.offer.packageCode === 'DE_ECO_1GB');
+  assert.equal(fullAlt?.hint, 'more_highspeed');
+});
+
+test('Social Media or Music chip without video -> still cheapest Unlimited Eco', () => {
+  const resSocial = recommendTariff({ days: 7, profile: 'mid', extras: ['social'] }, DE_OFFERS);
+  assert.equal(resSocial.recommended?.packageCode, 'DE_ECO_500MB');
+  assert.equal(resSocial.recommendationReason, 'eco_throttle');
+
+  const resMusic = recommendTariff({ days: 7, profile: 'mid', extras: ['music'] }, DE_OFFERS);
+  assert.equal(resMusic.recommended?.packageCode, 'DE_ECO_500MB');
+  assert.equal(resMusic.recommendationReason, 'eco_throttle');
+});
+
+test('Video Data Saver / Automatic -> cheapest Unlimited Pro regardless of dailyMb, Eco in alternatives with warning', () => {
+  for (const q of ['low', 'auto'] as const) {
+    const res = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: q }, DE_OFFERS);
+    assert.equal(res.recommended?.packageCode, 'DE_PRO_1GB');
+    assert.equal(res.recommendationReason, 'pro_throttle');
+    assert.equal(res.isSaverTip, true);
+    const ecoAlt = res.alternativeItems.find((a) => a.offer.type === 'unlimited_eco');
+    assert.equal(ecoAlt?.hint, 'eco_video_warning');
+  }
+});
+
+test('Videocalls chip -> cheapest Unlimited Pro', () => {
+  const res = recommendTariff({ days: 7, profile: 'mid', extras: ['videocalls'] }, DE_OFFERS);
+  assert.equal(res.recommended?.packageCode, 'DE_PRO_1GB');
+  assert.equal(res.recommendationReason, 'pro_throttle');
+  assert.ok(res.alternativeItems.some((a) => a.offer.type === 'unlimited_eco' && a.hint === 'eco_video_warning'));
+});
+
+test('Viel (high) profile -> cheapest Unlimited Pro 1 GB/d (766c) with Spartipp', () => {
+  const res = recommendTariff({ days: 7, profile: 'high' }, DE_OFFERS);
+  assert.equal(res.recommended?.packageCode, 'DE_PRO_1GB');
+  assert.equal(res.recommendationReason, 'pro_throttle');
+  assert.equal(res.isSaverTip, true);
+  assert.ok(res.alternativeItems.some((a) => a.offer.packageCode === 'DE_PRO_2GB' && a.hint === 'more_highspeed'));
+});
+
+test('Video High Quality (3.2 GB/d > max Pro 3 GB/d) -> largest Pro (3 GB/d, 2054c) with highQualityExceedsDaily=true, never Eco', () => {
+  const res = recommendTariff(
+    { days: 7, profile: 'mid', extras: ['video'], videoQuality: 'high' },
+    DE_OFFERS
+  );
+  assert.equal(res.recommended?.packageCode, 'DE_PRO_3GB');
+  assert.equal(res.recommendationReason, 'pro_high_quality');
+  assert.equal(res.highQualityExceedsDaily, true);
+  assert.equal(res.isSaverTip, false);
+});
+
+test('Video High Quality when a Pro covers daily need (2.3 GB/d <= Pro 3 GB/d): picks cheapest covering Pro; Travel beats Pro if >1.15x cheaper', () => {
+  // high profile with videoQuality='high': base = 1993.5 -> mbPerDay = 2392.2 MB (2.34 GB) <= 3072 MB (Pro 3 GB)
+  const unlOnly = DE_OFFERS.filter((o) => o.type.startsWith('unlimited'));
+  const resUnl = recommendTariff({ days: 7, profile: 'high', videoQuality: 'high' }, unlOnly);
+  assert.equal(resUnl.recommended?.packageCode, 'DE_PRO_3GB');
+  assert.equal(resUnl.recommendationReason, 'pro_high_quality');
+  assert.equal(resUnl.highQualityExceedsDaily, false);
+
+  // With DE_OFFERS: 16.4 GB fits in Travel 20 GB (1399c), which is much cheaper than Pro 3 GB (2054c > 1399*1.15)
+  const resAll = recommendTariff({ days: 7, profile: 'high', videoQuality: 'high' }, DE_OFFERS);
+  assert.equal(resAll.recommended?.packageCode, 'DE_20GB_30D_STD');
+  assert.equal(resAll.alternatives[0]?.packageCode, 'DE_PRO_3GB');
+});
+
+test('Cheapest by totalPriceCents, NOT smallest dailyMb (TH case: Pro 3 GB 2312c < Pro 2 GB 2441c)', () => {
+  const thOffers: CalculatorOffer[] = [
     {
-      packageCode: 'SMALL_1GB_3D',
-      type: 'travel_standard',
-      dataMb: 1024,
-      validityDays: 3,
-      priceCents: 199,
-      chip: null,
-      reloadable: false,
-      url: '/tariffs/SMALL_1GB_3D',
+      packageCode: 'TH_PRO_2GB_EXPENSIVE',
+      type: 'unlimited_pro',
+      dailyMb: 2 * MB_PER_GB,
+      days: 7,
+      totalPriceCents: 2441,
+      chip: '5G',
+      reloadable: true,
+      url: '/unlimited/thailand',
+    },
+    {
+      packageCode: 'TH_PRO_3GB_CHEAPER',
+      type: 'unlimited_pro',
+      dailyMb: 3 * MB_PER_GB,
+      days: 7,
+      totalPriceCents: 2312,
+      chip: '5G',
+      reloadable: true,
+      url: '/unlimited/thailand',
     },
   ];
-  const res = recommendTariff({ days: 7, profile: 'mid' }, tinyOffers);
-  assert.equal(res.recommended, null);
-  assert.equal(res.alternatives.length, 0);
+  const res = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' }, thOffers);
+  assert.equal(res.recommended?.packageCode, 'TH_PRO_3GB_CHEAPER');
 });
 
-test('Only Travel available -> recommends cheapest fitting Travel Standard', () => {
-  const onlyTravel = DE_SAMPLE_OFFERS.filter((o) => o.type.startsWith('travel'));
-  const res = recommendTariff({ days: 7, profile: 'mid' }, onlyTravel);
-  assert.equal(res.recommended?.packageCode, 'DE_10GB_30D_STD');
-  assert.equal(res.alternatives.length, 1);
-  assert.equal(res.alternatives[0].packageCode, 'DE_10GB_30D_PREM');
+test('Rule 5: No Pro at destination -> fitting Travel Standard wins before Eco fallback', () => {
+  const noProOffers = DE_OFFERS.filter((o) => o.type !== 'unlimited_pro');
+  const res = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' }, noProOffers);
+  assert.equal(res.recommended?.packageCode, 'DE_20GB_30D_STD');
+  assert.equal(res.recommendationReason, null);
 });
 
-test('Only Unlimited available -> recommends cheapest fitting Unlimited', () => {
-  const onlyUnl = DE_SAMPLE_OFFERS.filter((o) => o.type.startsWith('unlimited'));
-  const res = recommendTariff({ days: 7, profile: 'mid' }, onlyUnl);
-  assert.equal(res.recommended?.packageCode, 'DE_UNL_ECO_1GB');
-  assert.equal(res.alternatives.length, 1);
-  assert.equal(res.alternatives[0].packageCode, 'DE_UNL_PRO_2GB');
+test('Rule 5: No Pro and no fitting Travel Standard -> Eco fallback with eco_fallback_warning', () => {
+  const onlyEco = DE_OFFERS.filter((o) => o.type === 'unlimited_eco');
+  const res = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' }, onlyEco);
+  assert.equal(res.recommended?.packageCode, 'DE_ECO_500MB');
+  assert.equal(res.recommendationReason, 'eco_fallback_warning');
+  assert.equal(res.isSaverTip, false);
 });
 
-test('Exact price tie (non-heavy): deterministic recommendation with the other as alternative', () => {
-  const tieOffers: CalculatorOffer[] = [
+test('Travel cheaper and sufficient beyond 1.15x factor -> Travel Standard wins even in Pro scenario', () => {
+  const cheapTravelVsPro: CalculatorOffer[] = [
     {
-      packageCode: 'TRAVEL_TIE',
+      packageCode: 'CHEAP_TRAVEL_20GB',
       type: 'travel_standard',
-      dataMb: 10 * MB_PER_GB,
+      dataMb: 20 * MB_PER_GB,
       validityDays: 30,
       priceCents: 500,
       chip: null,
       reloadable: true,
-      url: '/tariffs/TRAVEL_TIE',
+      url: '/tariffs/CHEAP_TRAVEL_20GB',
     },
     {
-      packageCode: 'UNL_TIE',
-      type: 'unlimited_eco',
-      dailyMb: 1 * MB_PER_GB,
-      days: 7,
-      totalPriceCents: 500,
-      chip: null,
-      reloadable: true,
-      url: '/unlimited/germany',
-    },
-  ];
-  const res = recommendTariff({ days: 7, profile: 'mid' }, tieOffers);
-  assert.equal(res.recommended?.packageCode, 'TRAVEL_TIE');
-  assert.equal(res.alternatives[0]?.packageCode, 'UNL_TIE');
-});
-
-test('Days longer than longest Travel validity (e.g. 60 days vs 30d Travel) -> selects Unlimited', () => {
-  const offers60: CalculatorOffer[] = [
-    {
-      packageCode: 'TRAVEL_30D_50GB',
-      type: 'travel_standard',
-      dataMb: 50 * MB_PER_GB,
-      validityDays: 30,
-      priceCents: 1999,
-      chip: null,
-      reloadable: true,
-      url: '/tariffs/TRAVEL_30D_50GB',
-    },
-    {
-      packageCode: 'UNL_ECO_60D',
-      type: 'unlimited_eco',
-      dailyMb: 1 * MB_PER_GB,
-      days: 60,
-      totalPriceCents: 2999,
-      chip: null,
-      reloadable: true,
-      url: '/unlimited/germany',
-    },
-  ];
-  const res = recommendTariff({ days: 60, profile: 'mid' }, offers60);
-  assert.equal(res.recommended?.packageCode, 'UNL_ECO_60D');
-  assert.equal(res.alternatives.length, 0);
-});
-
-test('Heavy video/calls (schwer >= 50%) prefers Unlimited Pro and allows up to 1.15x Travel price', () => {
-  // mid + extra video (auto): video = 1000 MB, base = 1761.5 MB (56.8% -> schwer), mbPerDay = 2113.8 MB, 7d = 14796.6 MB (14.5 GB)
-  const heavyOffers: CalculatorOffer[] = [
-    {
-      packageCode: 'TRAVEL_20GB_30D',
-      type: 'travel_standard',
-      dataMb: 20 * MB_PER_GB,
-      validityDays: 30,
-      priceCents: 1000,
-      chip: null,
-      reloadable: true,
-      url: '/tariffs/TRAVEL_20GB_30D',
-    },
-    {
-      packageCode: 'UNL_ECO_3GB',
-      type: 'unlimited_eco',
-      dailyMb: 3 * MB_PER_GB,
-      days: 7,
-      totalPriceCents: 800,
-      chip: null,
-      reloadable: true,
-      url: '/unlimited/germany',
-    },
-    {
-      packageCode: 'UNL_PRO_3GB',
+      packageCode: 'PRICY_PRO_1GB',
       type: 'unlimited_pro',
-      dailyMb: 3 * MB_PER_GB,
+      dailyMb: 1 * MB_PER_GB,
       days: 7,
-      totalPriceCents: 1150, // exactly 1.15x Travel (1000)
+      totalPriceCents: 600, // 600 > 500 * 1.15 (575)
       chip: null,
       reloadable: true,
       url: '/unlimited/germany',
     },
   ];
-
-  // Exactly 1.15x -> Unlimited Pro wins over both Eco and Travel
-  const res1 = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' }, heavyOffers);
-  assert.equal(res1.estimate.isHeavyVideo, true);
-  assert.equal(res1.recommended?.packageCode, 'UNL_PRO_3GB');
-  assert.equal(res1.alternatives[0]?.packageCode, 'TRAVEL_20GB_30D');
-
-  // At 1.16x (1160 vs 1000) -> Travel wins, Pro becomes alternative
-  const pricierPro: CalculatorOffer[] = heavyOffers.map((o) =>
-    o.packageCode === 'UNL_PRO_3GB' ? { ...o, totalPriceCents: 1160 } : o
+  const res = recommendTariff(
+    { days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' },
+    cheapTravelVsPro
   );
-  const res2 = recommendTariff({ days: 7, profile: 'mid', extras: ['video'], videoQuality: 'auto' }, pricierPro);
-  assert.equal(res2.recommended?.packageCode, 'TRAVEL_20GB_30D');
-  assert.equal(res2.alternatives[0]?.packageCode, 'UNL_PRO_3GB');
+  assert.equal(res.recommended?.packageCode, 'CHEAP_TRAVEL_20GB');
+  assert.equal(res.alternatives[0]?.packageCode, 'PRICY_PRO_1GB');
 });
 
 test('Travel Premium is NEVER recommended even if it is the only fitting offer', () => {
@@ -324,32 +357,49 @@ test('Travel Premium is NEVER recommended even if it is the only fitting offer',
   assert.equal(res.alternatives.length, 0);
 });
 
-test('Travel Premium with different volume/validity does NOT appear as alternative', () => {
-  const mismatchedPrem: CalculatorOffer[] = [
+test('No tariff fits -> recommended is null, alternatives empty', () => {
+  const tinyOffers: CalculatorOffer[] = [
     {
-      packageCode: 'STD_1GB_7D',
+      packageCode: 'SMALL_1GB_3D',
       type: 'travel_standard',
-      dataMb: 1 * MB_PER_GB,
-      validityDays: 7,
-      priceCents: 189,
+      dataMb: 1024,
+      validityDays: 3,
+      priceCents: 199,
       chip: null,
-      reloadable: true,
-      url: '/tariffs/STD_1GB_7D',
-    },
-    {
-      packageCode: 'PREM_3GB_15D',
-      type: 'travel_premium',
-      dataMb: 3 * MB_PER_GB,
-      validityDays: 15,
-      priceCents: 449,
-      chip: '2 Netze',
-      reloadable: true,
-      url: '/tariffs/PREM_3GB_15D',
+      reloadable: false,
+      url: '/tariffs/SMALL_1GB_3D',
     },
   ];
-  const res = recommendTariff({ days: 7, profile: 'low' }, mismatchedPrem);
-  assert.equal(res.recommended?.packageCode, 'STD_1GB_7D');
+  const res = recommendTariff({ days: 7, profile: 'mid' }, tinyOffers);
+  assert.equal(res.recommended, null);
   assert.equal(res.alternatives.length, 0);
+});
+
+test('Days longer than longest Travel validity (60 days vs 30d Travel) -> selects Unlimited', () => {
+  const offers60: CalculatorOffer[] = [
+    {
+      packageCode: 'TRAVEL_30D_50GB',
+      type: 'travel_standard',
+      dataMb: 50 * MB_PER_GB,
+      validityDays: 30,
+      priceCents: 1999,
+      chip: null,
+      reloadable: true,
+      url: '/tariffs/TRAVEL_30D_50GB',
+    },
+    {
+      packageCode: 'UNL_ECO_60D',
+      type: 'unlimited_eco',
+      dailyMb: 500,
+      days: 60,
+      totalPriceCents: 2999,
+      chip: null,
+      reloadable: true,
+      url: '/unlimited/germany',
+    },
+  ];
+  const res = recommendTariff({ days: 60, profile: 'mid' }, offers60);
+  assert.equal(res.recommended?.packageCode, 'UNL_ECO_60D');
 });
 
 console.log(`\n✅ All ${passed} unit tests passed!`);

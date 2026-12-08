@@ -1086,6 +1086,16 @@ const pt = {
   "calc_faq_a4": "O Travel oferece um volume total fixo (como Travel Standard ou Travel Premium com extras como várias redes) para uma validade fixa sem limite diário. O Unlimited (como Unlimited Eco com 512 kbps após o limite diário ou Unlimited Pro) renova diariamente um plafond de alta velocidade.",
   "calc_faq_q5": "O que acontece quando o meu volume Travel termina?",
   "calc_faq_a5": "Quando o volume fixo de um pacote Travel é esgotado, a ligação de dados móveis é interrompida. Os eSIM recarregáveis da PureSim podem ser recarregados a qualquer momento sem novo código QR na nossa página de recarga.",
+  "calc_saver_tip": "Dica poupança",
+  "calc_speed_full": "{volume} por dia à velocidade máxima",
+  "calc_speed_after": "depois ilimitado a {speed}",
+  "calc_reason_eco": "Chega para mensagens, mapas, navegação web e música.",
+  "calc_reason_pro": "Chega para streaming em baixa qualidade e videochamadas.",
+  "calc_reason_pro_hq": "Vídeo em alta qualidade só reproduz com fluidez em alta velocidade.",
+  "calc_reason_pro_hq_exceeds": "Vídeo em alta qualidade só reproduz com fluidez em alta velocidade. O consumo diário estimado supera o maior pacote diário.",
+  "calc_reason_eco_fallback": "Aviso: Unlimited Pro não está disponível para este destino. Após o limite diário, o Unlimited Eco reduz para {speed} — insuficiente para vídeo e videochamadas.",
+  "calc_alt_more_highspeed": "Mais alta velocidade por dia",
+  "calc_alt_eco_video_warn": "Continua depois a {speed} — insuficiente para vídeo e videochamadas.",
 } as const;
 export default pt;
 export type TranslationKeys = keyof typeof pt;

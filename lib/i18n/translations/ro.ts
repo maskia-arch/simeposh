@@ -1086,6 +1086,16 @@ const ro = {
   "calc_faq_a4": "Travel oferă un volum total fix de date (precum Travel Standard sau Travel Premium cu beneficii ca rețele multiple) pentru o valabilitate fixă fără limită zilnică. Unlimited (ca Unlimited Eco cu 512 kbps după limita zilnică sau Unlimited Pro) îți reînnoiește zilnic o cotă de mare viteză.",
   "calc_faq_q5": "Ce se întâmplă dacă se epuizează volumul meu Travel?",
   "calc_faq_a5": "Odată consumat volumul fix al unui pachet Travel, conexiunea de date mobile se oprește. eSIM-urile PureSim reîncărcabile pot fi suplimentate oricând fără un nou cod QR pe pagina noastră de reîncărcare.",
+  "calc_saver_tip": "Pont de economisire",
+  "calc_speed_full": "{volume} pe zi la viteză maximă",
+  "calc_speed_after": "apoi nelimitat la {speed}",
+  "calc_reason_eco": "Ajunge pentru mesagerie, hărți, navigare web și muzică.",
+  "calc_reason_pro": "Ajunge pentru streaming la calitate redusă și apeluri video.",
+  "calc_reason_pro_hq": "Videoclipurile la calitate ridicată rulează fluent doar la viteză mare.",
+  "calc_reason_pro_hq_exceeds": "Videoclipurile la calitate ridicată rulează fluent doar la viteză mare. Necesarul zilnic estimat depășește cel mai mare pachet zilnic.",
+  "calc_reason_eco_fallback": "Notă: Unlimited Pro nu este disponibil pentru această destinație. După limita zilnică, Unlimited Eco scade la {speed} — prea puțin pentru video și apeluri video.",
+  "calc_alt_more_highspeed": "Mai multă viteză mare pe zi",
+  "calc_alt_eco_video_warn": "Continuă apoi la {speed} — prea puțin pentru video și apeluri video.",
 } as const;
 export default ro;
 export type TranslationKeys = keyof typeof ro;

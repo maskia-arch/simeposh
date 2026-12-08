@@ -1086,6 +1086,16 @@ const it = {
   "calc_faq_a4": "Travel offre un volume dati totale fisso (es. Travel Standard o Travel Premium con extra come reti multiple) per una durata prestabilita senza limiti giornalieri. Unlimited (come Unlimited Eco con 512 kbps dopo il limite giornaliero o Unlimited Pro) rinnova ogni giorno una quota dati ad alta velocità.",
   "calc_faq_q5": "Cosa succede quando finisco il volume Travel?",
   "calc_faq_a5": "Esaurito il traffico fisso di un pacchetto Travel, la connessione dati si interrompe. Le eSIM PureSim ricaricabili possono essere ricaricate in qualsiasi momento senza un nuovo QR code dalla nostra pagina di ricarica.",
+  "calc_saver_tip": "Scelta risparmio",
+  "calc_speed_full": "{volume} al giorno alla massima velocità",
+  "calc_speed_after": "poi illimitato a {speed}",
+  "calc_reason_eco": "Basta per messaggistica, mappe, navigazione web e musica.",
+  "calc_reason_pro": "Basta per streaming in bassa qualità e videochiamate.",
+  "calc_reason_pro_hq": "I video in alta qualità scorrono fluidi solo ad alta velocità.",
+  "calc_reason_pro_hq_exceeds": "I video in alta qualità scorrono fluidi solo ad alta velocità. Il fabbisogno giornaliero stimato supera il pacchetto giornaliero più grande.",
+  "calc_reason_eco_fallback": "Nota: Unlimited Pro non è disponibile per questa destinazione. Dopo il limite giornaliero, Unlimited Eco rallenta a {speed}: troppo poco per video e videochiamate.",
+  "calc_alt_more_highspeed": "Più alta velocità al giorno",
+  "calc_alt_eco_video_warn": "Poi prosegue a {speed}: troppo poco per video e videochiamate.",
 } as const;
 export default it;
 export type TranslationKeys = keyof typeof it;

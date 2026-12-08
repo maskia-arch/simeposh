@@ -183,7 +183,7 @@ export function CalculatorTeaser({ locale, isStandalonePage = false }: Calculato
               <p className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0f172a] whitespace-nowrap">
                 {t('calc_result' as any, { gb: defaultGbFormatted })}
               </p>
-              <span className="inline-flex items-center rounded-full bg-[#eff6ff] border border-[#2563eb]/20 px-2.5 py-0.5 text-xs font-semibold text-[#2563eb]">
+              <span className="inline-flex items-center rounded-full bg-[#fef3c7] border border-[#f59e0b]/30 px-2.5 py-0.5 text-xs font-semibold text-[#92400e]">
                 {t('calc_estimate' as any)}
               </span>
             </div>

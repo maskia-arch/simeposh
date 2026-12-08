@@ -1091,6 +1091,16 @@ const pl = {
   "calc_faq_a4": "Travel zapewnia stały całkowity pakiet danych (np. Travel Standard lub Travel Premium z dodatkami, jak wiele sieci) na określony czas bez limitu dziennego. Unlimited (jako Unlimited Eco z 512 kbps po limicie dziennym lub Unlimited Pro) odnawia codziennie pakiet szybkich danych przez cały wybrany okres.",
   "calc_faq_q5": "Co się stanie, gdy wyczerpię pakiet danych Travel?",
   "calc_faq_a5": "Po wykorzystaniu stałego pakietu danych Travel połączenie z internetem mobilnym zostaje zatrzymane. Doładowywalne eSIM PureSim można w każdej chwili zasilić dodatkowym pakietem bez nowego kodu QR na naszej stronie doładowań.",
+  "calc_saver_tip": "Oszczędny wybór",
+  "calc_speed_full": "{volume} dziennie z pełną prędkością",
+  "calc_speed_after": "potem bez limitu z {speed}",
+  "calc_reason_eco": "Wystarczy do komunikatorów, map, przeglądania sieci i muzyki.",
+  "calc_reason_pro": "Wystarczy do streamingu w niskiej jakości i wideorozmów.",
+  "calc_reason_pro_hq": "Wideo w wysokiej jakości działa płynnie tylko przy pełnej prędkości.",
+  "calc_reason_pro_hq_exceeds": "Wideo w wysokiej jakości działa płynnie tylko przy pełnej prędkości. Szacowane dzienne zużycie przekracza największy pakiet dzienny.",
+  "calc_reason_eco_fallback": "Uwaga: Unlimited Pro nie jest dostępny dla tego kierunku. Po limicie dziennym Unlimited Eco zwalnia do {speed} — to za mało na wideo i wideorozmowy.",
+  "calc_alt_more_highspeed": "Więcej szybkich danych dziennie",
+  "calc_alt_eco_video_warn": "Potem z prędkością {speed} — to za mało na wideo i wideorozmowy.",
 } as const;
 export default pl;
 export type TranslationKeys = keyof typeof pl;

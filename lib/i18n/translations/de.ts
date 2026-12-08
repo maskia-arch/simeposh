@@ -1109,6 +1109,16 @@ const de = {
   "calc_faq_a4": "Travel bietet ein festes Gesamtdatenvolumen (z. B. Travel Standard oder Travel Premium mit Zusatzmerkmalen wie mehreren Netzen) für eine feste Laufzeit ohne Tagesgrenze. Unlimited (als Unlimited Eco mit 512 kbps nach dem Tageslimit oder Unlimited Pro) stellt dir jeden Tag ein neues Highspeed-Tagesvolumen für die gewählte Reisedauer bereit.",
   "calc_faq_q5": "Was passiert, wenn mein Travel-Volumen aufgebraucht ist?",
   "calc_faq_a5": "Ist das feste Datenvolumen eines Travel-Pakets verbraucht, wird die mobile Datenverbindung beendet. Aufladbare PureSim eSIMs kannst du jederzeit direkt ohne neuen QR-Code auf unserer Aufladeseite um zusätzliches Datenvolumen erweitern.",
+  "calc_saver_tip": "Spartipp",
+  "calc_speed_full": "{volume} pro Tag in voller Geschwindigkeit",
+  "calc_speed_after": "danach unbegrenzt mit {speed}",
+  "calc_reason_eco": "Reicht für Messenger, Karten, Surfen und Musik.",
+  "calc_reason_pro": "Reicht für Streaming in niedriger Qualität und Videocalls.",
+  "calc_reason_pro_hq": "Video in hoher Qualität läuft nur mit Highspeed flüssig.",
+  "calc_reason_pro_hq_exceeds": "Video in hoher Qualität läuft nur mit Highspeed flüssig. Dein geschätzter Tagesbedarf liegt über dem größten Highspeed-Tagespaket.",
+  "calc_reason_eco_fallback": "Hinweis: Für dieses Ziel ist kein Unlimited Pro verfügbar. Nach dem Tageslimit drosselt Unlimited Eco auf {speed} – für Video und Videocalls zu knapp.",
+  "calc_alt_more_highspeed": "Mehr Highspeed pro Tag",
+  "calc_alt_eco_video_warn": "Danach weiter mit {speed} – für Video und Videocalls zu knapp.",
 } as const;
 export default de;
 export type TranslationKeys = keyof typeof de;

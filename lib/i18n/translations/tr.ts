@@ -1086,6 +1086,16 @@ const tr = {
   "calc_faq_a4": "Travel, günlük sınır olmadan belirli bir süre için sabit toplam veri hacmi sunar (ör. Travel Standard veya birden fazla şebeke gibi artılar sunan Travel Premium). Unlimited (günlük limit sonrası 512 kbps sunan Unlimited Eco veya Unlimited Pro) seçtiğin süre boyunca her gün yenilenen yüksek hızlı günlük kota sağlar.",
   "calc_faq_q5": "Travel veri kotam biterse ne olur?",
   "calc_faq_a5": "Bir Travel paketinin sabit veri hacmi tükendiğinde mobil veri bağlantısı durur. Yüklenebilir PureSim eSIM'lerine yeni QR kod olmadan yükleme sayfamızdan dilediğin zaman ek veri yükleyebilirsin.",
+  "calc_saver_tip": "Tasarruf önerisi",
+  "calc_speed_full": "Günde {volume} tam hızda",
+  "calc_speed_after": "ardından {speed} ile sınırsız",
+  "calc_reason_eco": "Mesajlaşma, haritalar, internette gezinme ve müzik için yeterlidir.",
+  "calc_reason_pro": "Düşük kaliteli yayın ve görüntülü aramalar için yeterlidir.",
+  "calc_reason_pro_hq": "Yüksek kaliteli video yalnızca yüksek hızda akıcı oynatılır.",
+  "calc_reason_pro_hq_exceeds": "Yüksek kaliteli video yalnızca yüksek hızda akıcı oynatılır. Tahmini günlük ihtiyacın en büyük günlük yüksek hız paketini aşıyor.",
+  "calc_reason_eco_fallback": "Not: Bu varış noktası için Unlimited Pro bulunmuyor. Günlük limitten sonra Unlimited Eco {speed} hızına düşer — video ve görüntülü aramalar için yetersizdir.",
+  "calc_alt_more_highspeed": "Günde daha fazla yüksek hız",
+  "calc_alt_eco_video_warn": "Ardından {speed} ile devam eder — video ve görüntülü aramalar için yetersizdir.",
 } as const;
 export default tr;
 export type TranslationKeys = keyof typeof tr;

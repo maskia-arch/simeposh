@@ -1086,6 +1086,16 @@ const sv = {
   "calc_faq_a4": "Travel ger en fast total datamängd (som Travel Standard eller Travel Premium med extra fördelar som flera nät) under en fast giltighetstid utan dagsgräns. Unlimited (som Unlimited Eco med 512 kbps efter dagsgränsen eller Unlimited Pro) ger en ny daglig höghastighetskvot varje dag.",
   "calc_faq_q5": "Vad händer när min Travel-datamängd tar slut?",
   "calc_faq_a5": "När den fasta datamängden i ett Travel-paket är förbrukad avslutas den mobila dataanslutningen. Påfyllningsbara PureSim eSIM kan fyllas på när som helst utan ny QR-kod på vår påfyllningssida.",
+  "calc_saver_tip": "Spartips",
+  "calc_speed_full": "{volume} per dag i full hastighet",
+  "calc_speed_after": "därefter obegränsat med {speed}",
+  "calc_reason_eco": "Räcker för meddelanden, kartor, surf och musik.",
+  "calc_reason_pro": "Räcker för streaming i låg kvalitet och videosamtal.",
+  "calc_reason_pro_hq": "Video i hög kvalitet flyter bara bra med höghastighet.",
+  "calc_reason_pro_hq_exceeds": "Video i hög kvalitet flyter bara bra med höghastighet. Ditt uppskattade dagsbehov överstiger det största dagspaketet.",
+  "calc_reason_eco_fallback": "Obs: Unlimited Pro finns inte för detta resmål. Efter dagsgränsen sänks Unlimited Eco till {speed} – för lågt för video och videosamtal.",
+  "calc_alt_more_highspeed": "Mer höghastighet per dag",
+  "calc_alt_eco_video_warn": "Fortsätter därefter med {speed} – för lågt för video och videosamtal.",
 } as const;
 export default sv;
 export type TranslationKeys = keyof typeof sv;

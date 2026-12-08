@@ -1091,6 +1091,16 @@ const cs = {
   "calc_faq_a4": "Travel nabízí pevný celkový objem dat (např. Travel Standard nebo Travel Premium s výhodami jako více sítí) na pevně danou dobu bez denního limitu. Unlimited (jako Unlimited Eco s 512 kbps po denním limitu nebo Unlimited Pro) každý den obnovuje denní vysokorychlostní kvótu.",
   "calc_faq_q5": "Co se stane, když vyčerpám svůj objem Travel?",
   "calc_faq_a5": "Po spotřebování pevného objemu dat v balíčku Travel se mobilní datové připojení ukončí. Dobíjecí eSIM PureSim lze kdykoli doplnit o další data bez nového QR kódu na naší stránce pro dobití.",
+  "calc_saver_tip": "Úsporný tip",
+  "calc_speed_full": "{volume} denně plnou rychlostí",
+  "calc_speed_after": "poté neomezeně rychlostí {speed}",
+  "calc_reason_eco": "Stačí na zprávy, mapy, prohlížení webu a hudbu.",
+  "calc_reason_pro": "Stačí na streamování v nízké kvalitě a videohovory.",
+  "calc_reason_pro_hq": "Video ve vysoké kvalitě běží plynule pouze při plné rychlosti.",
+  "calc_reason_pro_hq_exceeds": "Video ve vysoké kvalitě běží plynule pouze při plné rychlosti. Odhadovaná denní spotřeba překračuje největší denní balíček.",
+  "calc_reason_eco_fallback": "Upozornění: Pro tuto destinaci není k dispozici Unlimited Pro. Po denním limitu zpomalí Unlimited Eco na {speed} – pro video a videohovory příliš málo.",
+  "calc_alt_more_highspeed": "Více vysokorychlostních dat denně",
+  "calc_alt_eco_video_warn": "Poté rychlostí {speed} – pro video a videohovory příliš málo.",
 } as const;
 export default cs;
 export type TranslationKeys = keyof typeof cs;

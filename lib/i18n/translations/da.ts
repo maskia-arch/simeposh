@@ -1086,6 +1086,16 @@ const da = {
   "calc_faq_a4": "Travel giver en fast samlet datamængde (som Travel Standard eller Travel Premium med ekstra fordele som flere netværk) i en fast periode uden dagsgrænse. Unlimited (som Unlimited Eco med 512 kbps efter dagsgrænsen eller Unlimited Pro) giver hver dag en ny daglig højhastighedskvote.",
   "calc_faq_q5": "Hvad sker der, hvis min Travel-datamængde bliver opbrugt?",
   "calc_faq_a5": "Når den faste datamængde i en Travel-pakke er brugt op, stopper mobildataforbindelsen. PureSim eSIM'er, der kan optankes, kan når som helst fyldes op igen uden ny QR-kode på vores optankningsside.",
+  "calc_saver_tip": "Sparetips",
+  "calc_speed_full": "{volume} pr. dag i fuld hastighed",
+  "calc_speed_after": "derefter ubegrænset med {speed}",
+  "calc_reason_eco": "Rækker til beskeder, kort, surfing og musik.",
+  "calc_reason_pro": "Rækker til streaming i lav kvalitet og videoopkald.",
+  "calc_reason_pro_hq": "Video i høj kvalitet afspilles kun flydende med højhastighed.",
+  "calc_reason_pro_hq_exceeds": "Video i høj kvalitet afspilles kun flydende med højhastighed. Dit anslåede dagsbehov overstiger den største dagspakke.",
+  "calc_reason_eco_fallback": "Bemærk: Unlimited Pro findes ikke for denne destination. Efter dagsgrænsen sænkes Unlimited Eco til {speed} – for lavt til video og videoopkald.",
+  "calc_alt_more_highspeed": "Mere højhastighed pr. dag",
+  "calc_alt_eco_video_warn": "Fortsætter derefter med {speed} – for lavt til video og videoopkald.",
 } as const;
 export default da;
 export type TranslationKeys = keyof typeof da;

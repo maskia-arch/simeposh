@@ -11,7 +11,6 @@ export type ExtraUsageKey = 'video' | 'videocalls' | 'social' | 'navigation' | '
 
 export const MB_PER_GB = 1024;
 export const BACKGROUND_MULTIPLIER = 1.2;
-export const HEAVY_VIDEO_SHARE_THRESHOLD = 0.5;
 export const HEAVY_UNLIMITED_PRICE_TOLERANCE = 1.15;
 
 export const MIN_DAYS = 1;

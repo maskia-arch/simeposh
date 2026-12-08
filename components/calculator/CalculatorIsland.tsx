@@ -334,7 +334,31 @@ export default function CalculatorIsland({
     [days, profile, extras, videoQuality, offers]
   );
 
-  const { estimate, recommended, alternatives } = recommendation;
+  const {
+    estimate,
+    recommended,
+    isSaverTip,
+    recommendationReason,
+    highQualityExceedsDaily,
+    alternativeItems,
+  } = recommendation;
+
+  // Resolve public throttle speed strictly from existing shop texts (card_speed_eco / card_speed_pro), never hardcoded numbers
+  const getThrottleSpeed = useCallback(
+    (offerType: 'unlimited_eco' | 'unlimited_pro'): string | null => {
+      const primaryKey = offerType === 'unlimited_pro' ? 'card_speed_pro' : 'card_speed_eco';
+      const fallbackKey = offerType === 'unlimited_pro' ? 'cfg_after_limit_pro' : 'cfg_after_limit_eco';
+      const primary = t(primaryKey as any);
+      const raw = primary && primary !== primaryKey ? primary : t(fallbackKey as any);
+      if (!raw || raw === primaryKey || raw === fallbackKey) return null;
+      const colonIdx = raw.indexOf(':');
+      const extracted = (colonIdx >= 0 ? raw.slice(colonIdx + 1) : raw).trim();
+      return extracted || null;
+    },
+    [t]
+  );
+
+  const ecoThrottleSpeed = useMemo(() => getThrottleSpeed('unlimited_eco'), [getThrottleSpeed]);
 
   // Trigger subtle fade when displayed number changes
   const displaySignature = `${estimate.displayTotal.value}-${estimate.displayTotal.unit}`;
@@ -539,7 +563,7 @@ export default function CalculatorIsland({
           customer_price_eur: priceEur,
           regular_price_eur: priceEur,
           tariff_type: authoritativeOffer.type,
-          speed_kbps: authoritativeOffer.type === 'unlimited_eco' ? 512 : null,
+          speed_kbps: null,
           label: null,
           is_top_up_eligible: authoritativeOffer.reloadable,
           operators: [],
@@ -548,7 +572,9 @@ export default function CalculatorIsland({
           is_non_hk_ip: false,
           is_reloadable: authoritativeOffer.reloadable,
           reloadability_type: authoritativeOffer.reloadable ? (isUnl ? 'days' : 'data') : 'none',
-          throttle_speed: authoritativeOffer.type === 'unlimited_eco' ? '512 kbps' : null,
+          throttle_speed: isUnlimitedOffer(authoritativeOffer)
+            ? getThrottleSpeed(authoritativeOffer.type)
+            : null,
           network_speed: null,
           activates_on_arrival: true,
           premium_diff_chip: authoritativeOffer.type === 'travel_premium' ? authoritativeOffer.chip : null,
@@ -611,26 +637,76 @@ export default function CalculatorIsland({
     if (isTravelOffer(offer)) {
       return `${formatDataMbAsDisplay(offer.dataMb, locale)} · ${formatDaysWithUnit(offer.validityDays, locale)}`;
     }
-    const dailyGbStr = formatCalcNumber(
-      Math.round((offer.dailyMb / MB_PER_GB) * 10) / 10,
-      locale,
-      1
-    );
-    return `${t('calc_daily_highspeed' as any, { gb: dailyGbStr })} · ${formatDaysWithUnit(offer.days, locale)}`;
+    return `${formatDataMbAsDisplay(offer.dailyMb, locale)} · ${formatDaysWithUnit(offer.days, locale)}`;
   };
 
-  const renderEcoNote = (offer: CalculatorOffer) => {
-    if (offer.type !== 'unlimited_eco') return null;
-    const dailyGbStr = formatCalcNumber(
-      Math.round((offer.dailyMb / MB_PER_GB) * 10) / 10,
-      locale,
-      1
-    );
+  const renderUnlimitedSpeedRows = (offer: CalculatorOffer) => {
+    if (!isUnlimitedOffer(offer)) return null;
+    const throttleSpeed = getThrottleSpeed(offer.type);
+    const fullVol = formatDataMbAsDisplay(offer.dailyMb, locale);
     return (
-      <p className="mt-2 text-xs font-medium text-[#334155] leading-relaxed">
-        {t('calc_eco_note' as any, { gb: dailyGbStr })}
-      </p>
+      <div className="mt-2.5 space-y-1.5" data-calc-speed-rows="true">
+        <p className="text-sm font-medium text-[#334155] flex items-start gap-2 leading-snug">
+          <svg className="h-4 w-4 shrink-0 mt-0.5 text-[#2563eb]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2} aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>{t('calc_speed_full' as any, { volume: fullVol })}</span>
+        </p>
+        {throttleSpeed && (
+          <p className="text-sm font-medium text-[#334155] flex items-start gap-2 leading-snug" data-calc-throttle-row="true">
+            <svg className="h-4 w-4 shrink-0 mt-0.5 text-[#475569]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
+            </svg>
+            <span>{t('calc_speed_after' as any, { speed: throttleSpeed })}</span>
+          </p>
+        )}
+      </div>
     );
+  };
+
+  const renderReasonLine = () => {
+    if (!recommendationReason) return null;
+    if (recommendationReason === 'eco_throttle') {
+      return (
+        <p data-calc-reason="eco_throttle" className="mt-2.5 text-xs font-medium text-[#475569] leading-relaxed">
+          {t('calc_reason_eco' as any)}
+        </p>
+      );
+    }
+    if (recommendationReason === 'pro_throttle') {
+      return (
+        <p data-calc-reason="pro_throttle" className="mt-2.5 text-xs font-medium text-[#475569] leading-relaxed">
+          {t('calc_reason_pro' as any)}
+        </p>
+      );
+    }
+    if (recommendationReason === 'pro_high_quality') {
+      return (
+        <p
+          data-calc-reason="pro_high_quality"
+          className={`mt-2.5 text-xs font-medium leading-relaxed ${
+            highQualityExceedsDaily
+              ? 'rounded-lg bg-[#fef3c7] text-[#92400e] px-2.5 py-1.5'
+              : 'text-[#475569]'
+          }`}
+        >
+          {t(
+            (highQualityExceedsDaily ? 'calc_reason_pro_hq_exceeds' : 'calc_reason_pro_hq') as any
+          )}
+        </p>
+      );
+    }
+    if (recommendationReason === 'eco_fallback_warning') {
+      return (
+        <p
+          data-calc-reason="eco_fallback_warning"
+          className="mt-2.5 rounded-lg bg-[#fef3c7] px-2.5 py-1.5 text-xs font-medium text-[#92400e] leading-relaxed"
+        >
+          {t('calc_reason_eco_fallback' as any, { speed: ecoThrottleSpeed || '' })}
+        </p>
+      );
+    }
+    return null;
   };
 
   const cardSurfaceStyle: React.CSSProperties = {
@@ -1110,8 +1186,8 @@ export default function CalculatorIsland({
                 {formattedTotalVolume}
               </p>
               <span
-                style={{ color: accentColor }}
-                className="inline-flex items-center rounded-full bg-[#eff6ff] border border-[#2563eb]/20 px-2.5 py-0.5 text-xs font-semibold text-[#2563eb]"
+                data-calc-estimate-badge="true"
+                className="inline-flex items-center rounded-full bg-[#fef3c7] border border-[#f59e0b]/30 px-2.5 py-0.5 text-xs font-semibold text-[#92400e]"
               >
                 {t('calc_estimate' as any)}
               </span>
@@ -1202,7 +1278,7 @@ export default function CalculatorIsland({
 
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <CountryFlag
                             countryCode={destCode}
                             countryName={selectedDestLabel}
@@ -1212,10 +1288,24 @@ export default function CalculatorIsland({
                           <h3 className="text-base font-bold text-[#0f172a] leading-snug break-words">
                             {selectedDestLabel} · {OFFER_TYPE_PROPER_NAME[recommended.type]}
                           </h3>
+                          {isSaverTip && (
+                            <span
+                              data-calc-saver-tip="true"
+                              className="inline-flex items-center rounded-full bg-[#ecfdf5] border border-[#047857]/25 px-2.5 py-0.5 text-xs font-bold text-[#047857]"
+                            >
+                              {t('calc_saver_tip' as any)}
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-1 text-sm font-medium text-[#334155]">
-                          {renderOfferSpecs(recommended)}
-                        </p>
+                        {isTravelOffer(recommended) ? (
+                          <p className="mt-1 text-sm font-medium text-[#334155]">
+                            {renderOfferSpecs(recommended)}
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-xs font-medium text-[#475569]">
+                            {formatDaysWithUnit(recommended.days, locale)}
+                          </p>
+                        )}
                       </div>
                       <p
                         data-calc-offer-price="true"
@@ -1225,7 +1315,8 @@ export default function CalculatorIsland({
                       </p>
                     </div>
 
-                    {renderEcoNote(recommended)}
+                    {renderUnlimitedSpeedRows(recommended)}
+                    {renderReasonLine()}
 
                     {/* CTA Button (48px tall, 12px radius, single-line) */}
                     <div className="mt-4">
@@ -1264,7 +1355,7 @@ export default function CalculatorIsland({
 
             {/* Secondary Text Links: "Other options" + "How we calculate" */}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              {destCode && alternatives.length > 0 && (
+              {destCode && alternativeItems.length > 0 && (
                 <button
                   type="button"
                   aria-expanded={altOpen}
@@ -1297,60 +1388,76 @@ export default function CalculatorIsland({
               </button>
             </div>
 
-            {/* Expandable Alternatives (max 2, closed by default) */}
-            {altOpen && alternatives.length > 0 && (
+            {/* Expandable Alternatives (closed by default) */}
+            {altOpen && alternativeItems.length > 0 && (
               <div id="calc-alternatives-list" className="mt-3 space-y-2.5">
-                {alternatives.slice(0, 2).map((alt) => (
-                  <div
-                    key={alt.packageCode}
-                    data-calc-alternative-card="true"
-                    data-offer-code={alt.packageCode}
-                    data-offer-type={alt.type}
-                    className="rounded-xl border border-[#e2e8f0] bg-white p-3.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-bold text-[#0f172a]">
-                            {OFFER_TYPE_PROPER_NAME[alt.type]}
-                          </span>
-                          {alt.chip && (
-                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                              {alt.chip}
+                {alternativeItems.map(({ offer: alt, hint }) => {
+                  const altThrottle = isUnlimitedOffer(alt) ? getThrottleSpeed(alt.type) : null;
+                  return (
+                    <div
+                      key={alt.packageCode}
+                      data-calc-alternative-card="true"
+                      data-offer-code={alt.packageCode}
+                      data-offer-type={alt.type}
+                      data-alt-hint={hint || ''}
+                      className="rounded-xl border border-[#e2e8f0] bg-white p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-[#0f172a]">
+                              {OFFER_TYPE_PROPER_NAME[alt.type]}
                             </span>
-                          )}
+                            {hint === 'more_highspeed' && (
+                              <span className="inline-flex items-center rounded-full border border-[#2563eb]/25 bg-[#eff6ff] px-2 py-0.5 text-xs font-semibold text-[#2563eb]">
+                                {t('calc_alt_more_highspeed' as any)}
+                              </span>
+                            )}
+                            {alt.chip && (
+                              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                                {alt.chip}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#475569]">
+                            {renderOfferSpecs(alt)}
+                            {altThrottle && hint !== 'eco_video_warning'
+                              ? ` · ${t('calc_speed_after' as any, { speed: altThrottle })}`
+                              : ''}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#475569]">
-                          {renderOfferSpecs(alt)}
+                        <p className="text-base font-extrabold text-[#0f172a] whitespace-nowrap shrink-0">
+                          {formatPriceCentsEur(getOfferTotalPriceCents(alt), locale)}
                         </p>
                       </div>
-                      <p className="text-base font-extrabold text-[#0f172a] whitespace-nowrap shrink-0">
-                        {formatPriceCentsEur(getOfferTotalPriceCents(alt), locale)}
-                      </p>
-                    </div>
-                    {renderEcoNote(alt)}
-                    <div className="mt-2.5">
-                      {addedCodes[alt.packageCode] ? (
-                        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 min-h-[44px] py-1.5 text-xs font-bold text-emerald-800">
-                          <span>✓ {t('calc_added' as any)}</span>
-                          <Link href={`${prefix}/cart`} style={{ color: accentColor }} className="hover:underline">
-                            {t('calc_to_cart' as any)} →
-                          </Link>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={addingCode === alt.packageCode}
-                          onClick={() => handleAddToCart(alt)}
-                          style={{ borderColor: accentColor, color: accentColor }}
-                          className="w-full h-12 rounded-xl border-[1.5px] bg-white px-4 text-sm font-semibold whitespace-nowrap hover:bg-[#eff6ff] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
-                        >
-                          {t('calc_cta' as any)}
-                        </button>
+                      {hint === 'eco_video_warning' && ecoThrottleSpeed && (
+                        <p className="mt-2 rounded-lg bg-[#fef3c7] px-2.5 py-1.5 text-xs font-medium text-[#92400e] leading-snug">
+                          {t('calc_alt_eco_video_warn' as any, { speed: ecoThrottleSpeed })}
+                        </p>
                       )}
+                      <div className="mt-2.5">
+                        {addedCodes[alt.packageCode] ? (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 min-h-[44px] py-1.5 text-xs font-bold text-emerald-800">
+                            <span>✓ {t('calc_added' as any)}</span>
+                            <Link href={`${prefix}/cart`} style={{ color: accentColor }} className="hover:underline">
+                              {t('calc_to_cart' as any)} →
+                            </Link>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={addingCode === alt.packageCode}
+                            onClick={() => handleAddToCart(alt)}
+                            style={{ borderColor: accentColor, color: accentColor }}
+                            className="w-full h-12 rounded-xl border-[1.5px] bg-white px-4 text-sm font-semibold whitespace-nowrap hover:bg-[#eff6ff] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+                          >
+                            {t('calc_cta' as any)}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

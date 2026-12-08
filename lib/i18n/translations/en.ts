@@ -1086,6 +1086,16 @@ const en = {
   "calc_faq_a4": "Travel provides a fixed total data volume (such as Travel Standard or Travel Premium with extra features like multiple networks) for a fixed validity with no daily cap. Unlimited (as Unlimited Eco with 512 kbps after the daily allowance or Unlimited Pro) gives you a fresh daily high-speed allowance each day for your chosen trip duration.",
   "calc_faq_q5": "What happens when my Travel data volume runs out?",
   "calc_faq_a5": "Once the fixed data volume of a Travel package is used up, mobile data stops. Reloadable PureSim eSIMs can be topped up with extra data anytime on our top-up page without installing a new QR code.",
+  "calc_saver_tip": "Value pick",
+  "calc_speed_full": "{volume} per day at full speed",
+  "calc_speed_after": "then unlimited at {speed}",
+  "calc_reason_eco": "Enough for messaging, maps, browsing, and music.",
+  "calc_reason_pro": "Enough for low-quality streaming and video calls.",
+  "calc_reason_pro_hq": "High-quality video only plays smoothly at high speed.",
+  "calc_reason_pro_hq_exceeds": "High-quality video only plays smoothly at high speed. Your estimated daily need exceeds the largest daily high-speed package.",
+  "calc_reason_eco_fallback": "Note: Unlimited Pro is not available for this destination. After the daily limit, Unlimited Eco slows to {speed} — too slow for video and video calls.",
+  "calc_alt_more_highspeed": "More high-speed per day",
+  "calc_alt_eco_video_warn": "Continues at {speed} after the limit — too slow for video and video calls.",
 } as const;
 export default en;
 export type TranslationKeys = keyof typeof en;
