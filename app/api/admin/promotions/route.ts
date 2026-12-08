@@ -132,6 +132,12 @@ export async function POST(request: Request) {
       ]);
     } catch {}
 
+    // Invalidate promotion & calculator caches immediately
+    try {
+      const { invalidatePromotionCache } = await import('@/lib/pricing-service');
+      invalidatePromotionCache();
+    } catch {}
+
     return NextResponse.json({
       ok: true,
       message: 'Aktion / Theme-Vorlage erfolgreich gespeichert und im Admin verfügbar.',

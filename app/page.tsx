@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { HomePageClient } from '@/components/HomePageClient';
+import { CalculatorTeaser } from '@/components/calculator/CalculatorTeaser';
+import { CalculatorLazyHost } from '@/components/calculator/CalculatorLazyHost';
 import { isRegionCode } from '@/lib/tariff-display';
 import type { Destination } from '@/components/HeroSearch';
 import { getServerLocale, getServerT } from '@/lib/i18n/server';
@@ -296,6 +298,9 @@ export default async function HomePage() {
         averageRating={feedbackStats.averageRating}
         totalCount={feedbackStats.totalCount}
         recentReviews={feedbackStats.recentReviews}
+        calculatorSection={
+          <CalculatorLazyHost teaser={<CalculatorTeaser locale={locale} />} />
+        }
       />
     </>
   );

@@ -36,6 +36,7 @@ import { syncDiscountRules }                   from '@/lib/sync/discount-rules';
 import { classifyAllTariffs }                  from '@/lib/sync/classify-tariffs';
 import { clearCountryTariffsCache }             from '@/lib/destinations';
 import { clearTariffsPageCache }               from '@/lib/tariffs';
+import { invalidateCalculatorOffersCache }     from '@/lib/calculator/cache-version';
 
 export interface SyncResult {
   success:                boolean;
@@ -795,6 +796,7 @@ export async function runSync(syncId = new Date().toISOString()): Promise<SyncRe
       console.log('[sync] Triggering local cache revalidation...');
       clearCountryTariffsCache();
       clearTariffsPageCache();
+      invalidateCalculatorOffersCache();
       const pathsToRevalidate = [
         '/',
         '/tariffs',
@@ -830,6 +832,7 @@ export async function runSync(syncId = new Date().toISOString()): Promise<SyncRe
     try {
       clearCountryTariffsCache();
       clearTariffsPageCache();
+      invalidateCalculatorOffersCache();
     } catch (_) {}
     await db.from('sync_logs').update({
       status:        'failed',

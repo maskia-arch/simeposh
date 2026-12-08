@@ -14,6 +14,7 @@ interface FooterTexts {
   legalTitle: string;
   tariffs: string;
   unlimited: string;
+  calculator: string;
   topup: string;
   blog: string;
   ai: string;
@@ -33,6 +34,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Rechtliches',
     tariffs: 'Tarife',
     unlimited: 'Unlimited',
+    calculator: 'Datenvolumen-Rechner',
     topup: 'eSIM aufladen',
     blog: 'Blog',
     ai: 'KI-Agenten & API',
@@ -50,6 +52,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Legal',
     tariffs: 'Tariffs',
     unlimited: 'Unlimited',
+    calculator: 'Data Calculator',
     topup: 'Top up eSIM',
     blog: 'Blog',
     ai: 'AI Agents & API',
@@ -67,6 +70,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Mentions légales',
     tariffs: 'Forfaits',
     unlimited: 'Unlimited',
+    calculator: 'Calculateur de données',
     topup: "Recharger l'eSIM",
     blog: 'Blog',
     ai: 'Agents IA & API',
@@ -84,6 +88,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Legal',
     tariffs: 'Tarifas',
     unlimited: 'Unlimited',
+    calculator: 'Calculadora de datos',
     topup: 'Recargar eSIM',
     blog: 'Blog',
     ai: 'Agentes IA & API',
@@ -101,6 +106,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Informazioni legali',
     tariffs: 'Tariffe',
     unlimited: 'Unlimited',
+    calculator: 'Calcolatore dati',
     topup: 'Ricarica eSIM',
     blog: 'Blog',
     ai: 'Agenti IA & API',
@@ -118,6 +124,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Juridisch',
     tariffs: 'Tarieven',
     unlimited: 'Unlimited',
+    calculator: 'Datacalculator',
     topup: 'eSIM opwaarderen',
     blog: 'Blog',
     ai: 'AI-agents & API',
@@ -135,6 +142,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Informacje prawne',
     tariffs: 'Taryfy',
     unlimited: 'Unlimited',
+    calculator: 'Kalkulator danych',
     topup: 'Doładuj eSIM',
     blog: 'Blog',
     ai: 'Agenci AI i API',
@@ -152,6 +160,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Avisos legais',
     tariffs: 'Tarifários',
     unlimited: 'Unlimited',
+    calculator: 'Calculadora de dados',
     topup: 'Recarregar eSIM',
     blog: 'Blog',
     ai: 'Agentes de IA e API',
@@ -169,6 +178,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Yasal',
     tariffs: 'Tarifeler',
     unlimited: 'Unlimited',
+    calculator: 'Veri Hesaplayıcı',
     topup: 'eSIM Yükle',
     blog: 'Blog',
     ai: 'Yapay Zeka & API',
@@ -186,6 +196,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Juridiskt',
     tariffs: 'Tariffer',
     unlimited: 'Unlimited',
+    calculator: 'Datakalkylator',
     topup: 'Ladda eSIM',
     blog: 'Blogg',
     ai: 'AI-agenter & API',
@@ -203,6 +214,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Juridisk',
     tariffs: 'Takster',
     unlimited: 'Unlimited',
+    calculator: 'Databeregner',
     topup: 'Optank eSIM',
     blog: 'Blog',
     ai: 'AI-agenter & API',
@@ -220,6 +232,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Lakitiedot',
     tariffs: 'Hinnat',
     unlimited: 'Unlimited',
+    calculator: 'Datalaskuri',
     topup: 'Lataa eSIM',
     blog: 'Blogi',
     ai: 'Tekoälyagentit ja API',
@@ -237,6 +250,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Právní informace',
     tariffs: 'Tarify',
     unlimited: 'Unlimited',
+    calculator: 'Kalkulačka dat',
     topup: 'Dobít eSIM',
     blog: 'Blog',
     ai: 'AI agenti & API',
@@ -254,6 +268,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Informații legale',
     tariffs: 'Tarife',
     unlimited: 'Unlimited',
+    calculator: 'Calculator de date',
     topup: 'Reîncarcă eSIM',
     blog: 'Blog',
     ai: 'Agenți AI și API',
@@ -271,6 +286,7 @@ const FOOTER_STRINGS: Record<LocaleCode, FooterTexts> = {
     legalTitle: 'Jogi információk',
     tariffs: 'Tarifák',
     unlimited: 'Unlimited',
+    calculator: 'Adatkalkulátor',
     topup: 'eSIM feltöltése',
     blog: 'Blog',
     ai: 'MI-ágensek és API',
@@ -362,6 +378,16 @@ export function Footer() {
                     className="inline-flex items-center min-h-[44px] md:min-h-[24px] hover:opacity-80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded"
                   >
                     {labels.unlimited}
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href={`${prefix}/data-calculator`}
+                    prefetch={false}
+                    style={{ color: footerTextColor }}
+                    className="inline-flex items-center min-h-[44px] md:min-h-[24px] hover:opacity-80 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded"
+                  >
+                    {labels.calculator}
                   </Link>
                 </li>
                 <li>

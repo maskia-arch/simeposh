@@ -42,6 +42,7 @@ scripts/*
 !scripts/verify_fix2_live.ts
 !scripts/test_sync_latam.ts
 !scripts/test_nachfix_requirements.ts
+!scripts/test-calculator-recommend.mts
 fix*.txt
 
 # Local test environment & simulators (strictly local, never pushed to GitHub)

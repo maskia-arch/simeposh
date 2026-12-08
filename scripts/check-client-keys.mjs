@@ -29,6 +29,7 @@ function scanDir(dir) {
       const content = fs.readFileSync(fullPath, 'utf8');
       if (
         fullPath.includes('components') ||
+        fullPath.includes('data-calculator') ||
         content.includes("'use client'") ||
         content.includes('"use client"') ||
         fullPath.includes('Client')

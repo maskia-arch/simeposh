@@ -80,8 +80,11 @@ export interface CalculatedOrder {
 let cachedPromos: { promos: Promotion[]; expiresAt: number; atTimeMs: number } | null = null;
 const PROMO_CACHE_TTL_MS = 15_000;
 
+import { invalidateCalculatorOffersCache } from './calculator/cache-version';
+
 export function invalidatePromotionCache() {
   cachedPromos = null;
+  invalidateCalculatorOffersCache();
 }
 
 /**

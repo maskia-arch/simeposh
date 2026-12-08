@@ -31,6 +31,7 @@ export function HomePageClient({
   averageRating = 5.0,
   totalCount = 0,
   recentReviews = [],
+  calculatorSection,
 }: {
   popularDestinations: PopularDestination[];
   destinations?: Destination[];
@@ -39,6 +40,7 @@ export function HomePageClient({
   averageRating?: number;
   totalCount?: number;
   recentReviews?: any[];
+  calculatorSection?: React.ReactNode;
 }) {
   const { t, locale } = useTranslation();
   const prefix = locale === 'de' ? '' : `/${locale}`;
@@ -206,6 +208,29 @@ export function HomePageClient({
               {t('hero_cta_topup')}
             </Link>
           </div>
+          <div className="mt-2">
+            <a
+              href="#data-calculator"
+              onClick={(e) => {
+                e.preventDefault();
+                window.dispatchEvent(new Event('puresim:load-calculator'));
+                const target = document.getElementById('data-calculator');
+                if (target) {
+                  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+                }
+                if (window.location.hash !== '#data-calculator') {
+                  window.history.replaceState(null, '', '#data-calculator');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-2 text-sm font-medium text-white/90 hover:text-white underline underline-offset-4 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-lg"
+            >
+              <span>{t('calc_hero_link' as any)}</span>
+              <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </a>
+          </div>
         </div>
       </section>
 
@@ -322,6 +347,20 @@ export function HomePageClient({
         </div>
         </div>
       </section>
+
+      {/* Data Calculator Section */}
+      {calculatorSection && (
+        <section
+          id="data-calculator"
+          style={{
+            backgroundColor: activeTheme.pageBgColor || undefined,
+            color: activeTheme.pageTextColor || undefined,
+          }}
+          className="mx-auto max-w-6xl px-4 py-8 md:py-10 scroll-mt-20 transition-colors"
+        >
+          {calculatorSection}
+        </section>
+      )}
 
       {/* Top-Up teaser */}
       <section

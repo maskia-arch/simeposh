@@ -76,7 +76,7 @@ export async function middleware(request: NextRequest) {
 
   const isStandardUserRoute =
     normalizedPath === '/' ||
-    /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|esim-overview|faq|telegram|themes)(\/|$)/i.test(normalizedPath) ||
+    /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|esim-overview|faq|telegram|themes)(\/|$)/i.test(normalizedPath) ||
     /^\/[a-zA-Z0-9_-]+\/[0-9]+$/.test(normalizedPath) ||
     pathname.startsWith('/api/');
 
@@ -406,7 +406,7 @@ export async function middleware(request: NextRequest) {
       // 3. If path is root '/' or webshop route, REDIRECT to main domain (puresim.net)
       else if (
         pathname === '/' ||
-        /^\/(tariffs|esim|unlimited|cart|checkout|dashboard|login|register|reviews|blog|agb|datenschutz|refund-policy|order|topup|telegram|faq)/i.test(normalizedPath)
+        /^\/(tariffs|esim|unlimited|data-calculator|cart|checkout|dashboard|login|register|reviews|blog|agb|datenschutz|refund-policy|order|topup|telegram|faq)/i.test(normalizedPath)
       ) {
         return NextResponse.redirect(new URL(pathname + request.nextUrl.search, `https://${mainDomain}`), 302);
       }
@@ -431,7 +431,7 @@ export async function middleware(request: NextRequest) {
     pathname === '/llms.txt' ||
     pathname.includes('.');
 
-  const VALID_PAGE_ROUTE_REGEX = /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|faq|telegram|themes)(\/|$)/i;
+  const VALID_PAGE_ROUTE_REGEX = /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|faq|telegram|themes)(\/|$)/i;
 
   const isValidPageRoute =
     normalizedPath === '/' ||
@@ -686,7 +686,7 @@ export async function middleware(request: NextRequest) {
     response.headers.set('Cloudflare-CDN-Cache-Control', 'max-age=300');
     response.headers.set('CDN-Cache-Control', 'max-age=300');
     response.headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Accept-Encoding');
-  } else if (!user && (normalizedPath.startsWith('/blog') || normalizedPath === '/reviews' || normalizedPath === '/agb' || normalizedPath === '/datenschutz' || normalizedPath === '/refund-policy' || normalizedPath === '/telegram' || normalizedPath === '/faq') && !refCode && request.method === 'GET' && !isApiRequest && !pathname.includes('.')) {
+  } else if (!user && (normalizedPath.startsWith('/blog') || normalizedPath === '/reviews' || normalizedPath === '/agb' || normalizedPath === '/datenschutz' || normalizedPath === '/refund-policy' || normalizedPath === '/telegram' || normalizedPath === '/faq' || normalizedPath === '/data-calculator') && !refCode && request.method === 'GET' && !isApiRequest && !pathname.includes('.')) {
     // Static informational / legal pages: 1 hour edge cache
     response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=3600');
     response.headers.set('Cloudflare-CDN-Cache-Control', 'max-age=3600');

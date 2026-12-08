@@ -56,7 +56,7 @@ interface CartContextValue {
   open:       () => void;
   close:      () => void;
   toggle:     () => void;
-  addItem:    (tariff: Tariff, quantity?: number, opts?: { periodDays?: number; topUpIccid?: string }) => void;
+  addItem:    (tariff: Tariff, quantity?: number, opts?: { periodDays?: number; topUpIccid?: string; openDrawer?: boolean }) => void;
   removeItem: (key: string) => void;
   setQuantity:(key: string, quantity: number) => void;
   clear:      () => void;
@@ -226,11 +226,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const addItem = useCallback((tariff: Tariff, quantity = 1, opts?: { periodDays?: number; topUpIccid?: string }) => {
+  const addItem = useCallback((tariff: Tariff, quantity = 1, opts?: { periodDays?: number; topUpIccid?: string; openDrawer?: boolean }) => {
     const periodDays = opts?.periodDays ?? null;
     const topUpIccid = opts?.topUpIccid?.trim() || null;
+    const shouldOpenDrawer = opts?.openDrawer !== false;
     const key = `${tariff.id}__${periodDays ?? ''}__${topUpIccid ?? ''}`;
-    setIsOpen(true);
+    if (shouldOpenDrawer) {
+      setIsOpen(true);
+    }
     const countryLabel = displayCountryName(tariff, locale);
     const localizedName = formatLocalizedTariffName(tariff.name, countryLabel, tariff.country_name, locale);
 
@@ -288,10 +291,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return [...prev, item];
     });
 
-    setToast({
-      show: true,
-      message: localizedName,
-    });
+    if (shouldOpenDrawer) {
+      setToast({
+        show: true,
+        message: localizedName,
+      });
+    }
   }, [locale, demo?.activePromo, demo?.activeTopupPromo]);
 
   const removeItem = useCallback((key: string) => {

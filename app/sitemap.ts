@@ -76,6 +76,7 @@ export default async function sitemap({
     '/ai': '2026-11-05T00:00:00Z',
     '/blog': '2026-11-05T00:00:00Z',
     '/topup': '2026-11-05T00:00:00Z',
+    '/data-calculator': '2026-12-08T00:00:00Z',
   };
 
   const routes = [
@@ -83,6 +84,7 @@ export default async function sitemap({
     '/esim',
     '/unlimited',
     '/tariffs',
+    '/data-calculator',
     '/faq',
     '/topup',
     '/ai',
