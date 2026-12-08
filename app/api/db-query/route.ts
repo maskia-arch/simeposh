@@ -245,8 +245,9 @@ export async function POST(request: Request) {
       case 'userEsims': {
         const builder = new PostgresQueryBuilder('orders');
         builder
-          .select('id, iccid, status, period_num, tariffs(id, name, country_name, country_code, flag_emoji)')
+          .select('id, iccid, status, period_num, esim_status, esim_expired_at, usage_sms_enabled, tariffs(id, name, country_name, country_code, flag_emoji, tariff_type, support_top_up_type)')
           .eq('user_id', sessionUserId)
+          .eq('order_type', 'new_esim')
           .eq('status', 'completed')
           .order('created_at', { ascending: false })
           .limit(50);
@@ -254,10 +255,11 @@ export async function POST(request: Request) {
         if (queryRes.error) {
           return NextResponse.json({ error: 'Database query execution error' }, { status: 500 });
         }
-        const rawRows = Array.isArray(queryRes.data) ? queryRes.data : Array.isArray(queryRes) ? queryRes : [];
+        const rawRows = (Array.isArray(queryRes.data) ? queryRes.data : Array.isArray(queryRes) ? queryRes : [])
+          .filter((o: any) => Boolean(o.iccid));
         resData = rawRows.map((o: any) => ({
           ...o,
-          iccid: o.iccid,
+          iccid: o.iccid ? `•••• ${String(o.iccid).slice(-4)}` : null,
           masked_iccid: o.iccid ? `•••• ${String(o.iccid).slice(-4)}` : null,
           has_iccid: Boolean(o.iccid),
         }));

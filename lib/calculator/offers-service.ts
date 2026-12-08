@@ -33,9 +33,10 @@ import type {
 export interface CalculatorOffersPayload {
   dest: string;
   currency: 'EUR';
-  priceVersion: string;
   offers: CalculatorOffer[];
 }
+
+const MAX_PLAUSIBLE_DAILY_MB = 500_000; // Filter out provider data errors (~999 GB / 1024000 MB JP Eco)
 
 export interface CalculatorOffersResponse {
   payload: CalculatorOffersPayload;
@@ -441,6 +442,10 @@ export async function getCalculatorOffers(params: {
       }
 
       const dailyMb = extractDailyMbFromRow(row, unlimitedType);
+      // Treat implausible dailyMb (~999 GB provider data errors) as invalid so never recommended
+      if (!Number.isFinite(dailyMb) || dailyMb <= 0 || dailyMb >= MAX_PLAUSIBLE_DAILY_MB) {
+        continue;
+      }
       const chip = buildLocalizedOfferChip(row, unlimitedType, locale);
 
       // Strictly whitelisted Unlimited offer fields
@@ -503,7 +508,6 @@ export async function getCalculatorOffers(params: {
   const payload: CalculatorOffersPayload = {
     dest,
     currency: 'EUR',
-    priceVersion,
     offers,
   };
 

@@ -23,7 +23,7 @@ export function CalculatorTeaser({ locale, isStandalonePage = false }: Calculato
 
   // Default estimate for 7 days, Normal (mid): 6.2 GB
   const defaultGbFormatted = formatCalcNumber(6.2, locale, 1);
-  const defaultDaysLabel = formatDaysWithUnit(7, locale);
+  const defaultDaysLabel = locale === 'fi' ? '7 päivän' : formatDaysWithUnit(7, locale);
   const pctLabel = formatCalcPercent(20, locale);
 
   return (
@@ -137,7 +137,7 @@ export function CalculatorTeaser({ locale, isStandalonePage = false }: Calculato
                     key={opt.id}
                     type="button"
                     data-calc-action={`profile:${opt.id}`}
-                    className={`min-h-[44px] h-full rounded-xl p-3.5 text-left border transition-colors flex sm:flex-col items-start gap-2.5 sm:gap-1.5 cursor-pointer ${
+                    className={`min-h-[68px] sm:min-h-0 h-full rounded-xl p-3.5 text-left border transition-colors flex sm:flex-col items-center sm:items-start gap-2.5 sm:gap-1.5 cursor-pointer ${
                       isSelected
                         ? 'border-2 border-[#2563eb] bg-[#eff6ff]'
                         : 'border-[#e2e8f0] bg-white hover:border-[#2563eb]'

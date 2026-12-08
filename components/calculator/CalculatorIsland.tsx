@@ -162,22 +162,13 @@ export default function CalculatorIsland({
     const params =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
 
-    // 1. Destination: URL `land` -> initialDest prop -> localStorage last selection
+    // 1. Destination: URL `land` -> initialDest prop (never preselect a country when none specified)
     let resolvedDest = '';
     const landParam = params?.get('land')?.trim().toUpperCase();
     if (landParam && ACTIVE_DESTINATION_CODES.has(landParam)) {
       resolvedDest = landParam;
     } else if (initialDest && ACTIVE_DESTINATION_CODES.has(initialDest.toUpperCase())) {
       resolvedDest = initialDest.toUpperCase();
-    } else if (typeof window !== 'undefined') {
-      try {
-        const saved = window.localStorage.getItem(STORAGE_LAST_DEST_KEY)?.trim().toUpperCase();
-        if (saved && ACTIVE_DESTINATION_CODES.has(saved)) {
-          resolvedDest = saved;
-        }
-      } catch {
-        // ignore storage restrictions
-      }
     }
     if (resolvedDest) setDestCode(resolvedDest);
 
@@ -488,9 +479,45 @@ export default function CalculatorIsland({
 
   const handleToggleExtra = (key: ExtraUsageKey) => {
     hasInteractedRef.current = true;
-    setExtras((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
-    );
+    setExtras((prev) => {
+      const next = prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key];
+      if (typeof window !== 'undefined') {
+        try {
+          const url = new URL(window.location.href);
+          if (next.length > 0) url.searchParams.set('extra', next.join(','));
+          else url.searchParams.delete('extra');
+          window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } catch {
+          // ignore history errors
+        }
+      }
+      return next;
+    });
+  };
+
+  /** Standard WAI-ARIA radiogroup arrow-key navigation + focus movement. */
+  const handleRadioKeyDown = <T,>(
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    options: readonly T[],
+    currentIndex: number,
+    onSelect: (opt: T) => void
+  ) => {
+    let nextIndex = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      nextIndex = (currentIndex + 1) % options.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      nextIndex = (currentIndex - 1 + options.length) % options.length;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = options.length - 1;
+    }
+    if (nextIndex === -1) return;
+    e.preventDefault();
+    onSelect(options[nextIndex]);
+    const group = e.currentTarget.closest('[role="radiogroup"]');
+    const radios = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    radios?.[nextIndex]?.focus();
   };
 
   const handleSelectVideoQuality = (q: VideoQuality) => {
@@ -594,6 +621,9 @@ export default function CalculatorIsland({
 
   // ── Formatted Display Strings ─────────────────────────────────────────────
   const formattedDays = formatDaysWithUnit(estimate.days, locale);
+  // Finnish uses genitive ("7 päivän") before postposition "ajalle"
+  const formattedDaysForPhrase =
+    locale === 'fi' ? `${estimate.days} päivän` : formattedDays;
   const formattedPct = formatCalcPercent(20, locale);
   const formattedTotalVolume =
     estimate.displayTotal.unit === 'MB'
@@ -611,14 +641,14 @@ export default function CalculatorIsland({
     if (!destCode) {
       return t('calc_aria_live_no_dest' as any, {
         amount: formattedTotalVolume,
-        days: formattedDays,
+        days: formattedDaysForPhrase,
       });
     }
     if (offersLoading) return '';
     if (!recommended) {
       return t('calc_aria_live_no_offer' as any, {
         amount: formattedTotalVolume,
-        days: formattedDays,
+        days: formattedDaysForPhrase,
         country: selectedDestLabel,
       });
     }
@@ -626,11 +656,11 @@ export default function CalculatorIsland({
     const priceLabel = formatPriceCentsEur(getOfferTotalPriceCents(recommended), locale);
     return t('calc_aria_live_with_offer' as any, {
       amount: formattedTotalVolume,
-      days: formattedDays,
+      days: formattedDaysForPhrase,
       tariff: tariffLabel,
       price: priceLabel,
     });
-  }, [destCode, offersLoading, recommended, formattedTotalVolume, formattedDays, selectedDestLabel, locale, t]);
+  }, [destCode, offersLoading, recommended, formattedTotalVolume, formattedDaysForPhrase, selectedDestLabel, locale, t]);
 
   // ── Helper to render offer volume summary ─────────────────────────────────
   const renderOfferSpecs = (offer: CalculatorOffer) => {
@@ -665,17 +695,20 @@ export default function CalculatorIsland({
   };
 
   const renderReasonLine = () => {
-    if (!recommendationReason) return null;
+    if (!recommendationReason) {
+      return <div aria-hidden="true" className="mt-2.5 min-h-[2.5rem]" />;
+    }
     if (recommendationReason === 'eco_throttle') {
+      const hasSocial = extras.includes('social');
       return (
-        <p data-calc-reason="eco_throttle" className="mt-2.5 text-xs font-medium text-[#475569] leading-relaxed">
-          {t('calc_reason_eco' as any)}
+        <p data-calc-reason="eco_throttle" className="mt-2.5 min-h-[2.5rem] text-xs font-medium text-[#475569] leading-relaxed">
+          {t((hasSocial ? 'calc_reason_eco_social' : 'calc_reason_eco') as any)}
         </p>
       );
     }
     if (recommendationReason === 'pro_throttle') {
       return (
-        <p data-calc-reason="pro_throttle" className="mt-2.5 text-xs font-medium text-[#475569] leading-relaxed">
+        <p data-calc-reason="pro_throttle" className="mt-2.5 min-h-[2.5rem] text-xs font-medium text-[#475569] leading-relaxed">
           {t('calc_reason_pro' as any)}
         </p>
       );
@@ -684,7 +717,7 @@ export default function CalculatorIsland({
       return (
         <p
           data-calc-reason="pro_high_quality"
-          className={`mt-2.5 text-xs font-medium leading-relaxed ${
+          className={`mt-2.5 min-h-[2.5rem] text-xs font-medium leading-relaxed ${
             highQualityExceedsDaily
               ? 'rounded-lg bg-[#fef3c7] text-[#92400e] px-2.5 py-1.5'
               : 'text-[#475569]'
@@ -700,13 +733,13 @@ export default function CalculatorIsland({
       return (
         <p
           data-calc-reason="eco_fallback_warning"
-          className="mt-2.5 rounded-lg bg-[#fef3c7] px-2.5 py-1.5 text-xs font-medium text-[#92400e] leading-relaxed"
+          className="mt-2.5 min-h-[2.5rem] rounded-lg bg-[#fef3c7] px-2.5 py-1.5 text-xs font-medium text-[#92400e] leading-relaxed"
         >
           {t('calc_reason_eco_fallback' as any, { speed: ecoThrottleSpeed || '' })}
         </p>
       );
     }
-    return null;
+    return <div aria-hidden="true" className="mt-2.5 min-h-[2.5rem]" />;
   };
 
   const cardSurfaceStyle: React.CSSProperties = {
@@ -715,9 +748,10 @@ export default function CalculatorIsland({
     color: activeTheme?.cardTextColor || undefined,
   };
 
+  // Resting CTA color strictly #2563eb (Teil C #7)
   const btnPrimaryStyle: React.CSSProperties = {
-    background: activeTheme?.btnPrimaryBg || accentColor,
-    color: activeTheme?.btnPrimaryText || '#ffffff',
+    backgroundColor: '#2563eb',
+    color: '#ffffff',
   };
 
   return (
@@ -907,54 +941,55 @@ export default function CalculatorIsland({
               {t('calc_days' as any)}
             </legend>
             <div role="radiogroup" aria-label={t('calc_days' as any)} className="flex flex-wrap gap-2">
-              {DAY_PRESETS.map((preset) => {
-                const isChecked = !customDaysOpen && days === preset;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    role="radio"
-                    aria-checked={isChecked}
-                    onClick={() => handleSelectDayPreset(preset)}
-                    style={isChecked ? { borderColor: accentColor } : undefined}
-                    className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-1 ${
-                      isChecked
-                        ? 'border-2 border-[#2563eb] bg-[#eff6ff] text-[#0f172a]'
-                        : 'border border-[#e2e8f0] bg-white text-[#334155] hover:border-[#2563eb]'
-                    }`}
-                  >
-                    {isChecked && (
-                      <svg className="h-4 w-4 shrink-0" style={{ color: accentColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                    <span>{formatDaysWithUnit(preset, locale)}</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={customDaysOpen}
-                onClick={() => {
-                  hasInteractedRef.current = true;
-                  setCustomDaysOpen(true);
-                  setCustomDaysText(String(days));
-                }}
-                style={customDaysOpen ? { borderColor: accentColor } : undefined}
-                className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-1 ${
-                  customDaysOpen
-                    ? 'border-2 border-[#2563eb] bg-[#eff6ff] text-[#0f172a]'
-                    : 'border border-[#e2e8f0] bg-white text-[#334155] hover:border-[#2563eb]'
-                }`}
-              >
-                {customDaysOpen && (
-                  <svg className="h-4 w-4 shrink-0" style={{ color: accentColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                )}
-                <span>{t('calc_days_other' as any)}</span>
-              </button>
+              {(() => {
+                const dayRadioOptions = [...DAY_PRESETS, 'other' as const];
+                return dayRadioOptions.map((opt, idx) => {
+                  const isOther = opt === 'other';
+                  const isChecked = isOther ? customDaysOpen : !customDaysOpen && days === opt;
+                  return (
+                    <button
+                      key={String(opt)}
+                      type="button"
+                      role="radio"
+                      aria-checked={isChecked}
+                      tabIndex={isChecked ? 0 : -1}
+                      onKeyDown={(e) =>
+                        handleRadioKeyDown(e, dayRadioOptions, idx, (sel) => {
+                          if (sel === 'other') {
+                            hasInteractedRef.current = true;
+                            setCustomDaysOpen(true);
+                            setCustomDaysText(String(days));
+                          } else {
+                            handleSelectDayPreset(sel);
+                          }
+                        })
+                      }
+                      onClick={() => {
+                        if (isOther) {
+                          hasInteractedRef.current = true;
+                          setCustomDaysOpen(true);
+                          setCustomDaysText(String(days));
+                        } else {
+                          handleSelectDayPreset(opt);
+                        }
+                      }}
+                      style={isChecked ? { borderColor: accentColor } : undefined}
+                      className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-1 ${
+                        isChecked
+                          ? 'border-2 border-[#2563eb] bg-[#eff6ff] text-[#0f172a]'
+                          : 'border border-[#e2e8f0] bg-white text-[#334155] hover:border-[#2563eb]'
+                      }`}
+                    >
+                      {isChecked && (
+                        <svg className="h-4 w-4 shrink-0" style={{ color: accentColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                      <span>{isOther ? t('calc_days_other' as any) : formatDaysWithUnit(opt, locale)}</span>
+                    </button>
+                  );
+                });
+              })()}
             </div>
 
             {customDaysOpen && (
@@ -1012,7 +1047,7 @@ export default function CalculatorIsland({
                   { id: 'mid' as const, label: t('calc_mid' as any), desc: t('calc_mid_desc' as any) },
                   { id: 'high' as const, label: t('calc_high' as any), desc: t('calc_high_desc' as any) },
                 ] as const
-              ).map((opt) => {
+              ).map((opt, idx, arr) => {
                 const isSelected = profile === opt.id;
                 return (
                   <button
@@ -1020,9 +1055,12 @@ export default function CalculatorIsland({
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
+                    data-calc-profile-opt={opt.id}
+                    onKeyDown={(e) => handleRadioKeyDown(e, arr, idx, (sel) => handleSelectProfile(sel.id))}
                     onClick={() => handleSelectProfile(opt.id)}
                     style={isSelected ? { borderColor: accentColor } : undefined}
-                    className={`min-h-[44px] h-full rounded-xl p-3.5 text-left transition-colors flex sm:flex-col items-start gap-2.5 sm:gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-1 ${
+                    className={`min-h-[68px] sm:min-h-0 h-full rounded-xl p-3.5 text-left transition-colors flex sm:flex-col items-center sm:items-start gap-2.5 sm:gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-1 ${
                       isSelected
                         ? 'border-2 border-[#2563eb] bg-[#eff6ff]'
                         : 'border border-[#e2e8f0] bg-white hover:border-[#2563eb]'
@@ -1115,50 +1153,54 @@ export default function CalculatorIsland({
                   })}
                 </div>
 
-                {showStreamingQuality && (
-                  <fieldset className="pt-2">
-                    <legend className="text-xs font-semibold text-[#475569] mb-2">
-                      {t('calc_video_quality' as any)}
-                    </legend>
-                    <div
-                      role="radiogroup"
-                      aria-label={t('calc_video_quality' as any)}
-                      className="flex flex-wrap gap-2"
-                    >
-                      {(
-                        [
-                          { id: 'low' as const, key: 'calc_video_low' },
-                          { id: 'auto' as const, key: 'calc_video_auto' },
-                          { id: 'high' as const, key: 'calc_video_high' },
-                        ] as const
-                      ).map((q) => {
-                        const isChecked = videoQuality === q.id;
-                        return (
-                          <button
-                            key={q.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isChecked}
-                            onClick={() => handleSelectVideoQuality(q.id)}
-                            style={isChecked ? { borderColor: accentColor } : undefined}
-                            className={`min-h-[44px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] ${
-                              isChecked
-                                ? 'border-2 border-[#2563eb] bg-[#eff6ff] text-[#0f172a]'
-                                : 'border border-[#e2e8f0] bg-white text-[#334155] hover:border-[#2563eb]'
-                            }`}
-                          >
-                            {isChecked && (
-                              <svg className="h-3.5 w-3.5 shrink-0" style={{ color: accentColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                              </svg>
-                            )}
-                            <span>{t(q.key as any)}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-                )}
+                <div className="min-h-[76px] pt-2 transition-opacity duration-150 motion-reduce:transition-none">
+                  {showStreamingQuality && (
+                    <fieldset>
+                      <legend className="text-xs font-semibold text-[#475569] mb-2">
+                        {t('calc_video_quality' as any)}
+                      </legend>
+                      <div
+                        role="radiogroup"
+                        aria-label={t('calc_video_quality' as any)}
+                        className="flex flex-wrap gap-2"
+                      >
+                        {(
+                          [
+                            { id: 'low' as const, key: 'calc_video_low' },
+                            { id: 'auto' as const, key: 'calc_video_auto' },
+                            { id: 'high' as const, key: 'calc_video_high' },
+                          ] as const
+                        ).map((q, idx, arr) => {
+                          const isChecked = videoQuality === q.id;
+                          return (
+                            <button
+                              key={q.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isChecked}
+                              tabIndex={isChecked ? 0 : -1}
+                              onKeyDown={(e) => handleRadioKeyDown(e, arr, idx, (sel) => handleSelectVideoQuality(sel.id))}
+                              onClick={() => handleSelectVideoQuality(q.id)}
+                              style={isChecked ? { borderColor: accentColor } : undefined}
+                              className={`min-h-[44px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] ${
+                                isChecked
+                                  ? 'border-2 border-[#2563eb] bg-[#eff6ff] text-[#0f172a]'
+                                  : 'border border-[#e2e8f0] bg-white text-[#334155] hover:border-[#2563eb]'
+                              }`}
+                            >
+                              {isChecked && (
+                                <svg className="h-3.5 w-3.5 shrink-0" style={{ color: accentColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
+                              )}
+                              <span>{t(q.key as any)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1193,7 +1235,7 @@ export default function CalculatorIsland({
               </span>
             </div>
             <p className="mt-1.5 text-xs text-[#475569]">
-              {t('calc_result_note' as any, { days: formattedDays, pct: formattedPct })}
+              {t('calc_result_note' as any, { days: formattedDaysForPhrase, pct: formattedPct })}
             </p>
 
             {/* Recommended Tariff Card Slot (reserved min-height prevents layout jump) */}
@@ -1228,7 +1270,7 @@ export default function CalculatorIsland({
                 <div className="min-h-[208px] rounded-2xl border border-[#e2e8f0] bg-white p-5 flex flex-col items-start justify-center gap-3">
                   <p className="text-sm font-semibold text-[#0f172a] leading-snug">
                     {t('calc_no_offer' as any, {
-                      days: formattedDays,
+                      days: formattedDaysForPhrase,
                       country: selectedDestLabel,
                     })}
                   </p>
@@ -1256,20 +1298,42 @@ export default function CalculatorIsland({
                   <div className="h-1.5 w-full" style={{ backgroundColor: accentColor }} />
                   <div className="p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <span
-                        style={{ backgroundColor: accentColor }}
-                        className="inline-flex items-center rounded-full bg-[#2563eb] px-2.5 py-0.5 text-xs font-bold text-white"
-                      >
-                        {t('calc_rec_badge' as any)}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          style={{ backgroundColor: accentColor }}
+                          className="inline-flex items-center rounded-full bg-[#2563eb] px-2.5 py-0.5 text-xs font-bold text-white"
+                        >
+                          {t('calc_rec_badge' as any)}
+                        </span>
+                        {isSaverTip && (
+                          <span
+                            data-calc-saver-tip="true"
+                            title={
+                              recommended.type === 'unlimited_pro'
+                                ? t('calc_saver_tip_streaming_tooltip' as any)
+                                : undefined
+                            }
+                            className="inline-flex items-center rounded-full bg-[#ecfdf5] border border-[#047857]/25 px-2.5 py-0.5 text-xs font-bold text-[#047857]"
+                          >
+                            {t(
+                              (recommended.type === 'unlimited_pro'
+                                ? 'calc_saver_tip_streaming'
+                                : 'calc_saver_tip') as any
+                            )}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {recommended.chip && (
-                          <span className="inline-flex items-center rounded-full border border-[#e2e8f0] bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-[#334155]">
+                          <span className="inline-flex items-center rounded-full border border-[#e2e8f0] bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-[#334155]">
                             {recommended.chip}
                           </span>
                         )}
                         {recommended.reloadable && (
-                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                          <span
+                            data-calc-reloadable-chip="true"
+                            className="inline-flex items-center rounded-full border border-[#e2e8f0] bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-[#334155]"
+                          >
                             {t('calc_chip_reloadable' as any)}
                           </span>
                         )}
@@ -1288,14 +1352,6 @@ export default function CalculatorIsland({
                           <h3 className="text-base font-bold text-[#0f172a] leading-snug break-words">
                             {selectedDestLabel} · {OFFER_TYPE_PROPER_NAME[recommended.type]}
                           </h3>
-                          {isSaverTip && (
-                            <span
-                              data-calc-saver-tip="true"
-                              className="inline-flex items-center rounded-full bg-[#ecfdf5] border border-[#047857]/25 px-2.5 py-0.5 text-xs font-bold text-[#047857]"
-                            >
-                              {t('calc_saver_tip' as any)}
-                            </span>
-                          )}
                         </div>
                         {isTravelOffer(recommended) ? (
                           <p className="mt-1 text-sm font-medium text-[#334155]">
@@ -1402,19 +1458,27 @@ export default function CalculatorIsland({
                       data-alt-hint={hint || ''}
                       className="rounded-xl border border-[#e2e8f0] bg-white p-3.5"
                     >
+                      {hint === 'more_highspeed' && (
+                        <div className="mb-1.5">
+                          <span className="inline-flex items-center rounded-full border border-[#2563eb]/25 bg-[#eff6ff] px-2 py-0.5 text-xs font-semibold text-[#2563eb]">
+                            {t('calc_alt_more_highspeed' as any)}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-bold text-[#0f172a]">
                               {OFFER_TYPE_PROPER_NAME[alt.type]}
                             </span>
-                            {hint === 'more_highspeed' && (
-                              <span className="inline-flex items-center rounded-full border border-[#2563eb]/25 bg-[#eff6ff] px-2 py-0.5 text-xs font-semibold text-[#2563eb]">
-                                {t('calc_alt_more_highspeed' as any)}
-                              </span>
-                            )}
                             {alt.chip && (
-                              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                              <span
+                                className={
+                                  alt.chip === '5G' || alt.type !== 'travel_premium'
+                                    ? 'inline-flex items-center rounded-full border border-[#e2e8f0] bg-slate-100 px-2 py-0.5 text-xs font-semibold text-[#334155]'
+                                    : 'inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900'
+                                }
+                              >
                                 {alt.chip}
                               </span>
                             )}
@@ -1435,11 +1499,11 @@ export default function CalculatorIsland({
                           {t('calc_alt_eco_video_warn' as any, { speed: ecoThrottleSpeed })}
                         </p>
                       )}
-                      <div className="mt-2.5">
+                      <div className="mt-2.5 flex items-center justify-end">
                         {addedCodes[alt.packageCode] ? (
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 min-h-[44px] py-1.5 text-xs font-bold text-emerald-800">
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 min-h-[44px] py-1.5 text-xs font-bold text-emerald-800 w-full sm:w-auto">
                             <span>✓ {t('calc_added' as any)}</span>
-                            <Link href={`${prefix}/cart`} style={{ color: accentColor }} className="hover:underline">
+                            <Link href={`${prefix}/cart`} style={{ color: '#2563eb' }} className="hover:underline">
                               {t('calc_to_cart' as any)} →
                             </Link>
                           </div>
@@ -1448,8 +1512,7 @@ export default function CalculatorIsland({
                             type="button"
                             disabled={addingCode === alt.packageCode}
                             onClick={() => handleAddToCart(alt)}
-                            style={{ borderColor: accentColor, color: accentColor }}
-                            className="w-full h-12 rounded-xl border-[1.5px] bg-white px-4 text-sm font-semibold whitespace-nowrap hover:bg-[#eff6ff] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+                            className="min-h-[44px] w-auto rounded-xl border-[1.5px] border-[#2563eb] bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-[#2563eb] whitespace-nowrap hover:bg-[#eff6ff] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
                           >
                             {t('calc_cta' as any)}
                           </button>

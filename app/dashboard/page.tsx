@@ -75,7 +75,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   // Fetch the user's orders with tariff details (strictly no raw_data or supplier fields)
   const { data: rawOrders } = await service
     .from('orders')
-    .select('id, status, order_type, amount_eur, iccid, short_url, qr_code_url, activation_code, smdp_address, apn, top_up_iccid, period_num, esim_status, esim_status_at, created_at, checkout_ref, setup_token, tariffs(id, slug, name, country_name, country_code, data_gb, validity_days, flag_emoji, tariff_type, active_type, support_top_up_type)')
+    .select('id, status, order_type, amount_eur, iccid, short_url, qr_code_url, activation_code, smdp_address, apn, top_up_iccid, period_num, esim_status, esim_status_at, esim_provider_status, esim_expired_at, usage_sms_enabled, created_at, checkout_ref, setup_token, tariffs(id, slug, name, country_name, country_code, data_gb, validity_days, flag_emoji, tariff_type, active_type, support_top_up_type)')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -105,23 +105,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     }
   }
 
-  // Refresh eSIM lifecycle status from esimaccess (rate-limited)
-  const now = Date.now();
-  const toRefresh = rawOrderList.filter((o) =>
-    o.status === 'completed' && o.iccid &&
-    (!o.esim_status_at || now - new Date(o.esim_status_at).getTime() > STATUS_REFRESH_MS),
-  );
-  if (toRefresh.length > 0) {
-    await Promise.allSettled(
-      toRefresh.map(async (o) => {
-        const lifecycle = await queryEsimLifecycle(o.iccid!);
-        o.esim_status = lifecycle;
-        await service.from('orders')
-          .update({ esim_status: lifecycle, esim_status_at: new Date().toISOString() })
-          .eq('id', o.id);
-      }),
-    );
-  }
+  // Note: Each EsimUsageCard now independently fetches /api/esims/[id]/usage
+  // (using esimTranNo + usage/query with 15-min cache) so 1 failing eSIM never blocks others.
 
   // Precompute clean eligibility and strip internal tariff fields for the client
   const orderList: OrderType[] = rawOrderList.map((o) => {
@@ -140,6 +125,9 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       period_num: o.period_num,
       esim_status: o.esim_status,
       esim_status_at: o.esim_status_at,
+      esim_provider_status: o.esim_provider_status ?? null,
+      esim_expired_at: o.esim_expired_at ?? null,
+      usage_sms_enabled: o.usage_sms_enabled !== false,
       created_at: o.created_at,
       checkout_ref: o.checkout_ref,
       eligibility,

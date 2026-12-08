@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/server';
 import QRCode from 'qrcode';
 import { ClientPage } from '@/components/EsimOverviewClient';
+import { buildShortUsageUrl, ensureUsageTokenForOrder } from '@/lib/usage-token';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,7 +29,7 @@ export default async function SetupViewPage({ params }: PageProps) {
   // Find order by setup_token
   const { data: order, error } = await db
     .from('orders')
-    .select('id, status, iccid, smdp_address, activation_code, apn, period_num, checkout_ref, setup_token, tariff_id, tariffs(country_name, flag_emoji, data_gb, validity_days)')
+    .select('id, status, iccid, smdp_address, activation_code, apn, period_num, checkout_ref, setup_token, esim_tran_no, esim_expired_at, usage_sms_enabled, tariff_id, tariffs(country_name, flag_emoji, data_gb, validity_days)')
     .eq('setup_token', token)
     .maybeSingle();
 
@@ -69,11 +70,15 @@ export default async function SetupViewPage({ params }: PageProps) {
     }
   }
 
-  // Generate QR code server-side
+  // Generate QR code server-side (full LPA string if smdp_address is available)
   let qrCodeDataUrl = '';
-  if (order.activation_code) {
+  const qrPayload =
+    order.smdp_address && order.activation_code && !order.activation_code.startsWith('LPA:')
+      ? `LPA:1$${order.smdp_address}$${order.activation_code}`
+      : order.activation_code;
+  if (qrPayload) {
     try {
-      qrCodeDataUrl = await QRCode.toDataURL(order.activation_code, {
+      qrCodeDataUrl = await QRCode.toDataURL(qrPayload, {
         errorCorrectionLevel: 'M',
         margin: 2,
         width: 320,
@@ -81,6 +86,24 @@ export default async function SetupViewPage({ params }: PageProps) {
       });
     } catch {
       // Non-critical: QR generation failed
+    }
+  }
+
+  const usageSmsEnabled = (order as any).usage_sms_enabled !== false;
+  const isExpired = Boolean(
+    (order as any).esim_expired_at && new Date((order as any).esim_expired_at).getTime() <= Date.now()
+  );
+  let usageCheckUrl: string | null = null;
+  if (usageSmsEnabled && (order as any).esim_tran_no) {
+    try {
+      const tok = await ensureUsageTokenForOrder({
+        orderId: order.id,
+        esimTranNo: (order as any).esim_tran_no,
+        expiredTime: (order as any).esim_expired_at ?? null,
+      });
+      usageCheckUrl = buildShortUsageUrl(tok.token);
+    } catch {
+      usageCheckUrl = null;
     }
   }
 
@@ -100,6 +123,9 @@ export default async function SetupViewPage({ params }: PageProps) {
       validityDays={validityDays}
       token={token}
       siblingEsims={siblingEsims}
+      usageSmsEnabled={usageSmsEnabled}
+      usageCheckUrl={usageCheckUrl}
+      isExpired={isExpired}
     />
   );
 }

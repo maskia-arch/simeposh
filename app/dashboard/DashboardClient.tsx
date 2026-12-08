@@ -16,6 +16,7 @@ import { CustomerTicketsDashboard } from '@/components/CustomerTicketsDashboard'
 import EsimCashDashboard from '@/components/EsimCashDashboard';
 import { AccountSettings } from '@/components/AccountSettings';
 import { PendingOrderActions } from '@/components/PendingOrderActions';
+import { EsimUsageCard, type PublicUsageData } from '@/components/EsimUsageCard';
 
 const LIFECYCLE_META: Record<EsimLifecycle, { key: TranslationKeys | null; cls: string }> = {
   new:     { key: 'life_new',    cls: 'bg-sky-50 text-sky-700 border border-sky-200' },
@@ -42,6 +43,9 @@ export interface OrderType {
   period_num:   number | null;
   esim_status:  string | null;
   esim_status_at?: string | null;
+  esim_provider_status?: string | null;
+  esim_expired_at?: string | null;
+  usage_sms_enabled?: boolean;
   created_at:   string;
   checkout_ref?: string | null;
   eligibility?: {
@@ -463,31 +467,16 @@ export function DashboardClient({
               </div>
             </div>
           ) : (
-            <div className="space-y-4">
-              {completed.map((order) => {
-                const session = allSessions.find((s) => s.order_ids?.includes(order.id));
-                const txId = session?.id ?? (order as any).checkout_ref ?? order.id;
-                const overviewUrl = order.setup_token
-                  ? getEsimOverviewUrl(order.setup_token)
-                  : null;
-                const esimRecord = order.iccid ? (esimMap[order.iccid] ?? { iccid: order.iccid, topup_count: 0 }) : null;
-
-                return (
-                  <DashboardOrderRow
-                    key={order.id}
-                    order={order}
-                    t={t}
-                    showEsim
-                    overviewUrl={overviewUrl}
-                    isReviewed={reviewedOrderIdsSet.has(order.id)}
-                    userEmail={user.email}
-                    esimRecord={esimRecord}
-                    prefix={prefix}
-                    locale={locale}
-                  />
-                );
-              })}
-            </div>
+            <DashboardEsimUsageList
+              completed={completed}
+              allSessions={allSessions}
+              esimMap={esimMap}
+              reviewedOrderIdsSet={reviewedOrderIdsSet}
+              userEmail={user.email}
+              prefix={prefix}
+              locale={locale}
+              t={t}
+            />
           )}
         </div>
       )}
@@ -861,6 +850,194 @@ function DashboardOrderRow({
       {sessionId && (
         <div className="border-t border-slate-100 px-4 pb-4">
           <PendingOrderActions sessionId={sessionId} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function classifyInitialBucket(order: OrderType): 'active' | 'not_installed' | 'expired' {
+  const raw = (order.esim_provider_status || order.esim_status || '').toUpperCase();
+  if (/(USED_?EXPIRED|UNUSED_?EXPIRED|EXPIRED|CANCEL|REVOKE)/.test(raw)) return 'expired';
+  if (order.esim_expired_at) {
+    const expMs = new Date(order.esim_expired_at).getTime();
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) return 'expired';
+  }
+  if (/(IN_?USE|ACTIVE|USED_?UP|ENABLED|DEPLET)/.test(raw)) return 'active';
+  if (raw === 'USED') return 'expired';
+  return 'not_installed';
+}
+
+function DashboardEsimUsageList({
+  completed,
+  allSessions,
+  esimMap,
+  reviewedOrderIdsSet,
+  userEmail,
+  prefix,
+  locale,
+  t,
+}: {
+  completed: OrderType[];
+  allSessions: Array<{ id: string; order_ids: string[]; status: string }>;
+  esimMap: Record<string, { iccid: string; topup_count: number }>;
+  reviewedOrderIdsSet: Set<string>;
+  userEmail: string | null | undefined;
+  prefix: string;
+  locale: string;
+  t: any;
+}) {
+  const [loadedMap, setLoadedMap] = useState<Record<string, PublicUsageData>>({});
+  const [showExpired, setShowExpired] = useState(false);
+
+  const handleCardLoaded = useCallback((d: PublicUsageData) => {
+    setLoadedMap((prev) => ({ ...prev, [d.orderId]: d }));
+  }, []);
+
+  const newEsimOrders = completed.filter((o) => o.order_type !== 'top_up');
+  const topUpOrders = completed.filter((o) => o.order_type === 'top_up');
+
+  const bucketOf = (order: OrderType): 'active' | 'not_installed' | 'expired' => {
+    const live = loadedMap[order.id];
+    if (live && !live.apiError) {
+      if (live.status === 'expired') return 'expired';
+      if (live.status === 'not_installed') return 'not_installed';
+      return 'active';
+    }
+    return classifyInitialBucket(order);
+  };
+
+  const activeEsims = newEsimOrders.filter((o) => bucketOf(o) === 'active');
+  const notInstalledEsims = newEsimOrders.filter((o) => bucketOf(o) === 'not_installed');
+  const expiredEsims = newEsimOrders.filter((o) => bucketOf(o) === 'expired');
+
+  // Post-login warning banner when any active eSIM exceeds 75% volume or 90% validity (display only)
+  const alertCount = Object.values(loadedMap).filter((d) => {
+    if (d.apiError || d.stale || d.status === 'expired' || d.status === 'not_installed') return false;
+    if (!d.isUnlimited && d.totalBytes && d.totalBytes > 0 && d.usedBytes !== null) {
+      if ((d.usedBytes / d.totalBytes) * 100 >= 75) return true;
+    }
+    if (d.expiresAt && d.totalDuration && d.totalDuration > 0 && (d.durationUnit || 'DAY').toUpperCase() === 'DAY') {
+      const expMs = new Date(d.expiresAt).getTime();
+      const durMs = d.totalDuration * 24 * 60 * 60 * 1000;
+      const startMs = expMs - durMs;
+      if (!Number.isNaN(expMs) && expMs > Date.now() && Date.now() >= startMs) {
+        if (((Date.now() - startMs) / durMs) * 100 >= 90) return true;
+      }
+    }
+    return false;
+  }).length;
+
+  const renderEsimCard = (order: OrderType) => {
+    const overviewUrl = order.setup_token ? getEsimOverviewUrl(order.setup_token) : null;
+    const isReviewed = reviewedOrderIdsSet.has(order.id);
+    const countryFallback = order.tariffs?.country_code
+      ? displayCountryName({ country_code: order.tariffs.country_code, country_name: order.tariffs.country_name } as any, locale)
+      : (order.tariffs?.country_name || '');
+
+    return (
+      <EsimUsageCard
+        key={order.id}
+        orderId={order.id}
+        fallbackPlan={order.tariffs?.name || 'eSIM'}
+        fallbackCountry={countryFallback}
+        fallbackIccidMasked={order.iccid ? `…${order.iccid.slice(-4)}` : ''}
+        showSmsControls={true}
+        onDataLoaded={handleCardLoaded}
+        extraActions={
+          <>
+            {overviewUrl && (
+              <a
+                href={overviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0f172a] hover:border-[#2563eb] transition-colors"
+              >
+                {t('btn_install')} ↗
+              </a>
+            )}
+            <Link
+              href={`${prefix}/dashboard/orders/${order.id}`}
+              className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:border-[#2563eb] transition-colors"
+            >
+              {t('dash_details')}
+            </Link>
+            {!isReviewed && userEmail && (
+              <Link
+                href={`${prefix}/reviews/new?orderId=${encodeURIComponent(order.id)}`}
+                className="min-h-[44px] inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] hover:border-[#2563eb] transition-colors"
+              >
+                ★ {locale === 'de' ? 'Bewerten (+1%)' : 'Review (+1%)'}
+              </Link>
+            )}
+          </>
+        }
+      />
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {alertCount > 0 && (
+        <div
+          role="status"
+          data-dashboard-usage-banner="true"
+          className="rounded-2xl border border-[#f59e0b]/40 bg-[#fef3c7] px-4 py-3.5 text-sm font-semibold text-[#92400e] flex items-center gap-2.5"
+        >
+          <span aria-hidden="true">▲</span>
+          <span>{t('dash_usage_alert_banner' as any, { count: String(alertCount) })}</span>
+        </div>
+      )}
+
+      {activeEsims.length > 0 && (
+        <div className="space-y-4">
+          {activeEsims.map(renderEsimCard)}
+        </div>
+      )}
+
+      {notInstalledEsims.length > 0 && (
+        <div className="space-y-4">
+          {notInstalledEsims.map(renderEsimCard)}
+        </div>
+      )}
+
+      {expiredEsims.length > 0 && (
+        <div className="rounded-[20px] border border-[#e2e8f0] bg-slate-50/70 p-4">
+          <button
+            type="button"
+            aria-expanded={showExpired}
+            onClick={() => setShowExpired((v) => !v)}
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left text-sm font-semibold text-[#334155] hover:text-[#0f172a] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] rounded-xl px-2"
+          >
+            <span>{t('dash_expired_section' as any, { count: String(expiredEsims.length) })}</span>
+            <span aria-hidden="true">{showExpired ? '▴' : '▾'}</span>
+          </button>
+          {showExpired && (
+            <div className="mt-4 space-y-4">
+              {expiredEsims.map(renderEsimCard)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {topUpOrders.length > 0 && (
+        <div className="space-y-3 pt-2">
+          {topUpOrders.map((order) => {
+            const esimRecord = order.iccid ? (esimMap[order.iccid] ?? { iccid: order.iccid, topup_count: 0 }) : null;
+            return (
+              <DashboardOrderRow
+                key={order.id}
+                order={order}
+                t={t}
+                showEsim={false}
+                isReviewed={reviewedOrderIdsSet.has(order.id)}
+                userEmail={userEmail}
+                esimRecord={esimRecord}
+                prefix={prefix}
+                locale={locale}
+              />
+            );
+          })}
         </div>
       )}
     </div>

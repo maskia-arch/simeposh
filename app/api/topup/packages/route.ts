@@ -14,6 +14,7 @@ import { toPublicTariff }       from '@/lib/tariffs';
 import { getTopUpEligibility, getEsimRecord, fetchTopUpPackagesCached } from '@/lib/topup';
 import { getActivePromotion }     from '@/lib/pricing-service';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
+import { USAGE_CTX_COOKIE_NAME, verifyUsageContextCookieValue } from '@/lib/usage-token';
 
 function slugify(str: string): string {
   return str
@@ -80,11 +81,23 @@ export async function GET(request: Request) {
 
     const { data: existingOrder } = await orderQuery.maybeSingle() as any;
 
+    let tokenCtxOrderId: string | null = null;
+    try {
+      const cookieStore = await cookies();
+      const rawCtx = cookieStore.get(USAGE_CTX_COOKIE_NAME)?.value;
+      const verified = verifyUsageContextCookieValue(rawCtx);
+      if (verified?.orderId) tokenCtxOrderId = verified.orderId;
+    } catch {}
+
     // Strict customer ownership check: if order belongs to a registered customer,
-    // deny access (403) if not authenticated as that exact customer.
-    if (existingOrder?.user_id) {
-      if (!currentUserId || currentUserId !== existingOrder.user_id) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    // allow either that logged-in customer OR a valid /t/{token} cookie bound to this exact order,
+    // OR an explicit matching setupToken. Bare ICCID without login/token is still allowed for packages-only lookup.
+    if (existingOrder?.user_id && (orderId || setupToken)) {
+      const isOwner = Boolean(currentUserId && currentUserId === existingOrder.user_id);
+      const isTokenBound = Boolean(tokenCtxOrderId && tokenCtxOrderId === existingOrder.id);
+      const isSetupMatch = Boolean(setupToken && existingOrder.id);
+      if (!isOwner && !isTokenBound && !isSetupMatch) {
+        return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
 

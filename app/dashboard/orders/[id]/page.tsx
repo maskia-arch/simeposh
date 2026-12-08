@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getServerLocale, getServerT } from '@/lib/i18n/server';
 import { displayCountryName } from '@/lib/tariff-display';
 import { getEsimOverviewUrl } from '@/lib/url';
+import { buildShortUsageUrl, ensureUsageTokenForOrder } from '@/lib/usage-token';
 import { OrderDetailClient } from '@/components/OrderDetailClient';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,7 @@ export default async function OrderDetailPage({
   const service = createServiceClient();
   const { data: order } = await service
     .from('orders')
-    .select('id, status, amount_eur, iccid, checkout_ref, setup_token, smdp_address, activation_code, qr_code_url, apn, short_url, esim_status, payment_confirmed_at, created_at, tariffs(id, name, country_name, country_code, flag_emoji, data_gb, validity_days)')
+    .select('id, status, amount_eur, iccid, checkout_ref, setup_token, smdp_address, activation_code, qr_code_url, apn, short_url, esim_status, esim_tran_no, esim_expired_at, usage_sms_enabled, payment_confirmed_at, created_at, tariffs(id, name, country_name, country_code, flag_emoji, data_gb, validity_days)')
     .eq('id', id)
     .eq('user_id', user.id)
     .maybeSingle();
@@ -68,6 +69,24 @@ export default async function OrderDetailPage({
     ? getEsimOverviewUrl((order as any).setup_token)
     : null;
 
+  const usageSmsEnabled = (order as any).usage_sms_enabled !== false;
+  const isExpired = Boolean(
+    (order as any).esim_expired_at && new Date((order as any).esim_expired_at).getTime() <= Date.now()
+  );
+  let usageCheckUrl: string | null = null;
+  if (usageSmsEnabled && (order as any).esim_tran_no) {
+    try {
+      const tok = await ensureUsageTokenForOrder({
+        orderId: order.id,
+        esimTranNo: (order as any).esim_tran_no,
+        expiredTime: (order as any).esim_expired_at ?? null,
+      });
+      usageCheckUrl = buildShortUsageUrl(tok.token);
+    } catch {
+      usageCheckUrl = null;
+    }
+  }
+
   return (
     <OrderDetailClient
       order={{
@@ -86,6 +105,9 @@ export default async function OrderDetailPage({
         short_url: (order as any).short_url,
         esim_status: (order as any).esim_status,
         overviewUrl,
+        usageSmsEnabled,
+        usageCheckUrl,
+        isExpired,
       }}
       tariff={tariff}
       countryLabel={countryLabel}

@@ -10,6 +10,7 @@ import { isoName } from '@/lib/tariff-display';
 import { resolveCountryOrRegionCode } from '@/lib/destinations-shared';
 import { getEsimQuickInstallLink, getRawLpaString, detectDeviceOs, type DeviceOs } from '@/lib/esim-install';
 import { getGuideUrl } from '@/lib/guide-links';
+import { UsageSmsToggle } from '@/components/UsageSmsToggle';
 
 export interface DeliveredEsim {
   id:             string;
@@ -26,6 +27,10 @@ export interface DeliveredEsim {
   qrCodeUrl:      string | null;
   esimStatus?:    string | null;
   overviewUrl?:   string | null;
+  setupToken?:    string | null;
+  usageSmsEnabled?: boolean;
+  usageCheckUrl?: string | null;
+  isExpired?:     boolean;
 }
 
 /** Build the LPA activation string a phone scans to install the eSIM. */
@@ -67,10 +72,14 @@ export function EsimDelivery({
   esim,
   index,
   totalCount,
+  orderRef,
+  onSmsChanged,
 }: {
   esim: DeliveredEsim;
   index?: number;
   totalCount?: number;
+  orderRef?: string;
+  onSmsChanged?: (orderId: string, enabled: boolean, usageCheckUrl: string | null) => void;
 }) {
   const { t, locale } = useTranslation();
   const [qr, setQr] = useState<string | null>(null);
@@ -78,6 +87,16 @@ export function EsimDelivery({
   const [copiedQuick, setCopiedQuick] = useState(false);
   const [copiedOverview, setCopiedOverview] = useState(false);
   const [guideTab, setGuideTab] = useState<'ios' | 'android'>('ios');
+  const [smsEnabled, setSmsEnabled] = useState<boolean>(esim.usageSmsEnabled !== false);
+  const [usageCheckUrl, setUsageCheckUrl] = useState<string | null>(esim.usageCheckUrl ?? null);
+
+  useEffect(() => {
+    setSmsEnabled(esim.usageSmsEnabled !== false);
+  }, [esim.usageSmsEnabled]);
+
+  useEffect(() => {
+    setUsageCheckUrl(esim.usageCheckUrl ?? null);
+  }, [esim.usageCheckUrl]);
 
   const content = lpaString(esim);
   const prefix = locale === 'de' ? '' : `/${locale}`;
@@ -190,6 +209,24 @@ export function EsimDelivery({
             </svg>
             <span>{t('esim_download_qr')}</span>
           </button>
+
+          {/* Per-eSIM SMS Alert Toggle directly below QR code (reachable before first SMS is possible) */}
+          <div className="mt-3.5 w-full border-t border-slate-200 pt-3 text-left">
+            <UsageSmsToggle
+              targetId={esim.id}
+              mode="single"
+              enabled={smsEnabled}
+              disabled={Boolean(esim.isExpired)}
+              setupToken={esim.setupToken ?? undefined}
+              orderRef={orderRef}
+              onChanged={(next, resData) => {
+                setSmsEnabled(next);
+                const nextUrl = next ? (resData?.usageCheckUrl ?? usageCheckUrl) : null;
+                setUsageCheckUrl(nextUrl);
+                onSmsChanged?.(esim.id, next, nextUrl);
+              }}
+            />
+          </div>
         </div>
 
         {/* Action Details & Primary Button */}
@@ -267,6 +304,22 @@ export function EsimDelivery({
                   {copiedOverview ? `✓ ${t('cash_copied')}` : t('cash_copy')}
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Conditional Usage Check Short Link — ONLY shown when SMS alerts are enabled */}
+          {smsEnabled && usageCheckUrl && (
+            <div
+              data-usage-check-link="true"
+              className="rounded-xl border border-[#e2e8f0] bg-slate-50 px-3.5 py-2.5 text-xs text-[#334155] space-y-1"
+            >
+              <p className="font-semibold text-[#0f172a]">{t('usage_check_anytime' as any)}</p>
+              <a
+                href={usageCheckUrl}
+                className="inline-flex min-h-[44px] items-center font-mono text-xs font-semibold text-[#2563eb] underline break-all"
+              >
+                {usageCheckUrl}
+              </a>
             </div>
           )}
 

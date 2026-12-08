@@ -68,6 +68,8 @@ export function ChatWidgetLoader() {
   const isCart = pathname?.includes('/cart');
   const isUnlimited = pathname?.includes('/unlimited');
   const isTariff = pathname?.includes('/tariffs');
+  const isMobileButtonProtected =
+    Boolean(pathname?.includes('/topup')) || Boolean(pathname?.includes('/data-calculator'));
 
   // Do not render bubble on /checkout/crypto/* or /cart,
   // or once the real widget.js has loaded and injected its own UI
@@ -93,7 +95,7 @@ export function ChatWidgetLoader() {
       id="vs25-bbl"
       aria-label={t('chat_open_ai_assistant') || 'KI-Assistent öffnen'}
       onClick={handleClickFakeBubble}
-      className={`fixed ${bottomPosition} right-4 md:right-5 md:bottom-5 z-40 flex h-12 w-12 sm:h-14 sm:w-14 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full bg-brand-600 text-white shadow-xl hover:bg-brand-700 hover:scale-105 active:scale-95 transition-all outline-none focus:ring-4 focus:ring-brand-400/40`}
+      className={`fixed ${bottomPosition} right-4 md:right-5 md:bottom-5 z-40 ${isMobileButtonProtected ? 'hidden md:flex' : 'flex'} h-12 w-12 sm:h-14 sm:w-14 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full bg-brand-600 text-white shadow-xl hover:bg-brand-700 hover:scale-105 active:scale-95 transition-all outline-none focus:ring-4 focus:ring-brand-400/40`}
     >
       <span className="sr-only">{t('chat_open_ai_assistant') || 'KI-Assistent öffnen'}</span>
       <svg

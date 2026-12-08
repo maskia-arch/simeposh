@@ -90,17 +90,14 @@ async function handleRead(request: NextRequest, isHead: boolean): Promise<NextRe
   try {
     const result = await getCalculatorOffers({ dest: destRaw, days, locale });
     if (!result) {
-      return noStoreJson({ error: 'Destination not found' }, 404);
+      return noStoreJson({ error: 'Unknown or inactive destination' }, 400);
     }
-
-    const cacheHeader =
-      result.sMaxAge > 0
-        ? `public, s-maxage=${result.sMaxAge}, stale-while-revalidate=${result.staleWhileRevalidate}`
-        : 'no-store';
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': cacheHeader,
+      'Cache-Control': 'private, no-store',
+      'Cloudflare-CDN-Cache-Control': 'no-store',
+      'CDN-Cache-Control': 'no-store',
     };
 
     if (isHead) {

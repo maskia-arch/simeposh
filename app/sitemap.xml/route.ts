@@ -5,8 +5,9 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 3600;
 
 function buildSitemapIndexXml(): string {
+  const lastmod = new Date().toISOString();
   const entries = SUPPORTED_LOCALES.map(
-    (l) => `  <sitemap>\n    <loc>${BASE_URL}/sitemap/${l.code}.xml</loc>\n  </sitemap>`
+    (l) => `  <sitemap>\n    <loc>${BASE_URL}/sitemap/${l.code}.xml</loc>\n    <lastmod>${lastmod}</lastmod>\n  </sitemap>`
   ).join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>

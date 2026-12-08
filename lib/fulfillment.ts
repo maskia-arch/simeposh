@@ -11,6 +11,8 @@ import { sendEsimEmail, sendTopUpEmail, sendConsolidatedOrderEmail } from '@/lib
 import { applyOrderCompletionCashback } from './cashback';
 import { getEsimOverviewUrl } from '@/lib/url';
 import { getEsimRecord, atomicIncrementTopUpCount } from '@/lib/topup';
+import { persistAllocatedEsimMetadata, refreshEsimAfterTopUp } from '@/lib/esim-profiles';
+import { buildShortUsageUrl, ensureUsageTokenForOrder } from '@/lib/usage-token';
 
 export interface FulfillResult { orderId: string; ok: boolean; error?: string }
 
@@ -54,7 +56,7 @@ export async function sendConsolidatedEmailForOrders(
   const orderRef = txId || first.checkout_ref || first.id;
   let totalPaidEur = 0;
 
-  const items = orders.map((o) => {
+  const items = await Promise.all(orders.map(async (o) => {
     const price = Number(o.amount_eur ?? o.tariffs?.sale_price_eur ?? 0);
     totalPaidEur += price;
 
@@ -72,6 +74,19 @@ export async function sendConsolidatedEmailForOrders(
       };
     } else {
       const overviewUrl = o.setup_token ? getEsimOverviewUrl(o.setup_token) : undefined;
+      let usageCheckUrl: string | undefined;
+      if (o.usage_sms_enabled !== false && o.esim_tran_no) {
+        try {
+          const tok = await ensureUsageTokenForOrder({
+            orderId: o.id,
+            esimTranNo: o.esim_tran_no,
+            expiredTime: o.esim_expired_at ?? null,
+          });
+          usageCheckUrl = buildShortUsageUrl(tok.token);
+        } catch {
+          usageCheckUrl = undefined;
+        }
+      }
       return {
         orderId: o.id,
         type: 'new_esim' as const,
@@ -87,9 +102,11 @@ export async function sendConsolidatedEmailForOrders(
         apn: o.apn ?? 'internet',
         lpaCode: o.smdp_address ? `LPA:1$${o.smdp_address}$${o.activation_code || ''}` : undefined,
         overviewUrl,
+        usageCheckUrl,
+        usageSmsEnabled: o.usage_sms_enabled !== false,
       };
     }
-  });
+  }));
 
   try {
     await sendConsolidatedOrderEmail({
@@ -236,6 +253,9 @@ export async function fulfillOrder(
       await atomicIncrementTopUpCount(targetIccid, orderId);
 
       await supabase.from('orders').update({ status: 'completed', iccid: targetIccid, top_up_iccid: targetIccid }).eq('id', orderId);
+
+      // Update parent eSIM metadata (new totalVolume, expiredTime, usage_cycle+1)
+      await refreshEsimAfterTopUp({ iccid: targetIccid, topUpOrderId: orderId });
       
       try {
         await applyOrderCompletionCashback(supabase, orderId);
@@ -280,6 +300,19 @@ export async function fulfillOrder(
       esim_status:     'new',
       esim_status_at:  new Date().toISOString(),
     }).eq('id', orderId);
+
+    // Persist full eSIM Access metadata (esimTranNo primary key, expiredTime, duration, dataType, smsStatus, token)
+    await persistAllocatedEsimMetadata({
+      orderId,
+      esim,
+      countryCode: o.tariffs?.country_code ?? null,
+      tariffType: o.tariffs?.tariff_type ?? null,
+      fallbackSupportTopUpType: o.tariffs?.support_top_up_type ?? o.tariffs?.raw_data?.supportTopUpType ?? null,
+      fallbackDuration: periodNum ?? o.tariffs?.validity_days ?? null,
+      fallbackDurationUnit: o.tariffs?.raw_data?.durationUnit ?? 'DAY',
+      fallbackDataType: o.tariffs?.raw_data?.dataType ?? null,
+      fallbackSmsStatus: o.tariffs?.raw_data?.smsStatus ?? null,
+    });
 
     try {
       await applyOrderCompletionCashback(supabase, orderId);

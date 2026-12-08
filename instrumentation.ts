@@ -11,5 +11,7 @@ export async function register() {
     }
     const { startAutonomousCryptoWatcher } = await import('@/lib/crypto/watcher');
     startAutonomousCryptoWatcher(15000);
+    const { startUsageAlertSchedulers } = await import('@/lib/sms-alerts-scheduler');
+    startUsageAlertSchedulers();
   }
 }

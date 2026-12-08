@@ -8,6 +8,7 @@ import { CountryFlag } from '@/components/CountryFlag';
 import { formatEur } from '@/lib/utils';
 import { useTranslation } from '@/lib/i18n';
 import { CheckoutFeedbackWidget } from '@/components/CheckoutFeedbackWidget';
+import { UsageSmsToggle } from '@/components/UsageSmsToggle';
 
 interface OrderItem extends DeliveredEsim {
   status: string;
@@ -237,6 +238,42 @@ export function OrderView({
         </div>
       )}
 
+      {/* Multi-eSIM Bulk SMS Alert Switch */}
+      {newEsims.length >= 2 && (
+        <div
+          data-sms-bulk-bar="true"
+          className="mb-5 rounded-2xl border border-[#e2e8f0] bg-white px-4 py-3.5 shadow-2xs"
+        >
+          <UsageSmsToggle
+            targetId={orderRef}
+            mode="bulk"
+            enabled={newEsims.some((e) => e.usageSmsEnabled !== false)}
+            disabled={newEsims.every((e) => e.isExpired)}
+            orderRef={orderRef}
+            onChanged={(next, resData) => {
+              const urlMap = (resData?.usageCheckUrls ?? {}) as Record<string, string | null>;
+              const updatedIds = new Set<string>(resData?.updatedOrderIds ?? []);
+              setData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      orders: prev.orders.map((o) =>
+                        o.orderType !== 'top_up' && (updatedIds.size === 0 || updatedIds.has(o.id))
+                          ? {
+                              ...o,
+                              usageSmsEnabled: next,
+                              usageCheckUrl: next ? (urlMap[o.id] ?? o.usageCheckUrl ?? null) : null,
+                            }
+                          : o
+                      ),
+                    }
+                  : prev
+              );
+            }}
+          />
+        </div>
+      )}
+
       {/* Delivered Items */}
       <div className="space-y-6">
         {selectedIndex !== 'all' ? (
@@ -254,6 +291,19 @@ export function OrderView({
                 esim={completed[selectedIndex]}
                 index={selectedIndex + 1}
                 totalCount={completed.length}
+                orderRef={orderRef}
+                onSmsChanged={(oid, next, nextUrl) => {
+                  setData((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          orders: prev.orders.map((o) =>
+                            o.id === oid ? { ...o, usageSmsEnabled: next, usageCheckUrl: nextUrl } : o
+                          ),
+                        }
+                      : prev
+                  );
+                }}
               />
             )
           )
@@ -272,7 +322,25 @@ export function OrderView({
                 </div>
                 <div className="space-y-6">
                   {newEsims.map((o, idx) => (
-                    <EsimDelivery key={o.id} esim={o} index={idx + 1} totalCount={newEsims.length} />
+                    <EsimDelivery
+                      key={o.id}
+                      esim={o}
+                      index={idx + 1}
+                      totalCount={newEsims.length}
+                      orderRef={orderRef}
+                      onSmsChanged={(oid, next, nextUrl) => {
+                        setData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                orders: prev.orders.map((item) =>
+                                  item.id === oid ? { ...item, usageSmsEnabled: next, usageCheckUrl: nextUrl } : item
+                                ),
+                              }
+                            : prev
+                        );
+                      }}
+                    />
                   ))}
                 </div>
               </div>
@@ -306,7 +374,25 @@ export function OrderView({
         ) : (
           <div className="space-y-6">
             {newEsims.map((o, idx) => (
-              <EsimDelivery key={o.id} esim={o} index={idx + 1} totalCount={newEsims.length} />
+              <EsimDelivery
+                key={o.id}
+                esim={o}
+                index={idx + 1}
+                totalCount={newEsims.length}
+                orderRef={orderRef}
+                onSmsChanged={(oid, next, nextUrl) => {
+                  setData((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          orders: prev.orders.map((item) =>
+                            item.id === oid ? { ...item, usageSmsEnabled: next, usageCheckUrl: nextUrl } : item
+                          ),
+                        }
+                      : prev
+                  );
+                }}
+              />
             ))}
           </div>
         )}

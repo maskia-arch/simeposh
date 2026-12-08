@@ -105,7 +105,7 @@ export function ensureMigrations(): Promise<void> {
   return migrationsRun;
 }
 
-export async function query(text: string, params?: any[]): Promise<any> {
+export async function query<T = any>(text: string, params?: any[]): Promise<{ rows: T[]; rowCount: number | null; [key: string]: any }> {
   // Auto-run migrations on startup/first query (failsafe)
   try {
     await ensureMigrations();

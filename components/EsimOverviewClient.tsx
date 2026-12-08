@@ -10,6 +10,7 @@ import { CountryFlag } from '@/components/CountryFlag';
 import { formatGb } from '@/lib/utils';
 import { getEsimQuickInstallLink } from '@/lib/esim-install';
 import { CheckoutFeedbackWidget } from '@/components/CheckoutFeedbackWidget';
+import { UsageSmsToggle } from '@/components/UsageSmsToggle';
 
 export interface SiblingEsim {
   setupToken?: string;
@@ -34,6 +35,9 @@ interface ClientPageProps {
   validityDays: number;
   token?: string;
   siblingEsims?: SiblingEsim[];
+  usageSmsEnabled?: boolean;
+  usageCheckUrl?: string | null;
+  isExpired?: boolean;
 }
 
 export function ClientPage({
@@ -51,8 +55,13 @@ export function ClientPage({
   validityDays,
   token,
   siblingEsims,
+  usageSmsEnabled: initialUsageSmsEnabled = true,
+  usageCheckUrl: initialUsageCheckUrl = null,
+  isExpired = false,
 }: ClientPageProps) {
   const { t, locale } = useTranslation();
+  const [smsEnabled, setSmsEnabled] = useState<boolean>(initialUsageSmsEnabled);
+  const [usageCheckUrl, setUsageCheckUrl] = useState<string | null>(initialUsageCheckUrl);
   const [deviceOs, setDeviceOs] = useState<'ios' | 'android' | 'desktop'>('desktop');
   const [revealedIccid, setRevealedIccid] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -384,6 +393,34 @@ export function ClientPage({
             </svg>
             {tr('esim_download_qr', 'QR-Code herunterladen')}
           </a>
+
+          {/* Per-eSIM SMS Alert Toggle directly below QR code */}
+          {orderId && (
+            <div className="w-full rounded-xl bg-white p-3.5 text-left border border-[#e2e8f0] space-y-2">
+              <UsageSmsToggle
+                targetId={orderId}
+                mode="single"
+                enabled={smsEnabled}
+                disabled={isExpired}
+                setupToken={setupToken || token}
+                onChanged={(next, resData) => {
+                  setSmsEnabled(next);
+                  setUsageCheckUrl(next ? (resData?.usageCheckUrl ?? usageCheckUrl) : null);
+                }}
+              />
+              {smsEnabled && usageCheckUrl && (
+                <div data-usage-check-link="true" className="border-t border-[#e2e8f0] pt-2 text-xs text-[#334155]">
+                  <p className="font-semibold text-[#0f172a]">{t('usage_check_anytime' as any)}</p>
+                  <a
+                    href={usageCheckUrl}
+                    className="inline-flex min-h-[44px] items-center font-mono text-xs font-semibold text-[#2563eb] underline break-all"
+                  >
+                    {usageCheckUrl}
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Collapsible Quick Step Guide (iOS & Android) */}
           <div className="w-full text-left pt-3 border-t border-slate-800/80 space-y-2">

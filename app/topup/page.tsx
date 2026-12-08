@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { formatGb } from '@/lib/utils';
 import type { UnlimitedPriceTable } from '@/lib/pricing';
@@ -11,6 +11,7 @@ import { SearchIcon, InfinityIcon, BoltIcon, ShieldIcon, TopUpIcon } from '@/com
 import { DaySlider, perDayEur } from '@/components/UnlimitedConfigurator';
 import { useCart } from '@/components/CartProvider';
 import { TopUpProgressBar } from '@/components/TopUpProgressBar';
+import { EsimUsageCard } from '@/components/EsimUsageCard';
 import type { PublicTariff } from '@/lib/tariffs';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
@@ -85,6 +86,15 @@ export default function TopUpPage() {
   const [userEsims, setUserEsims] = useState<UserEsim[]>([]);
   const [selectedEsimId, setSelectedEsimId] = useState<string>('manual');
   const [loadingUserEsims, setLoadingUserEsims] = useState<boolean>(true);
+  const [tokenCtx, setTokenCtx] = useState<{
+    active: boolean;
+    expired: boolean;
+    orderId?: string;
+    iccidMasked?: string;
+    plan?: string;
+    country?: string;
+  } | null>(null);
+  const packagesSectionRef = useRef<HTMLDivElement>(null);
 
   const doSearch = useCallback(async (opts: { iccid?: string; orderId?: string }) => {
     const value = (opts.iccid || '').trim();
@@ -111,7 +121,7 @@ export default function TopUpPage() {
       }
       if (data.orderInfo) {
         setOrderInfo(data.orderInfo);
-        if (data.orderInfo.iccid && (!value || value.includes('•') || value.includes('*') || value !== data.orderInfo.iccid)) {
+        if (!oid && data.orderInfo.iccid && (!value || value.includes('•') || value.includes('*') || value !== data.orderInfo.iccid)) {
           setIccid(data.orderInfo.iccid);
         }
       }
@@ -146,16 +156,37 @@ export default function TopUpPage() {
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
+    setSelectedEsimId('manual');
+    setTokenCtx(null);
     await doSearch({ iccid });
   }
 
-  // Fetch logged-in user's eSIMs and handle ?orderId= / ?iccid= prefill
+  // Fetch /t/{token} cookie context, logged-in user's eSIMs, and handle ?orderId= / ?iccid= prefill
   useEffect(() => {
     let isCancelled = false;
     async function initTopup() {
       const params = new URLSearchParams(window.location.search);
       const paramOrderId = params.get('orderId');
       const paramIccid = params.get('iccid');
+
+      // 1. Check short-link /t/{token} httpOnly cookie context (no token in URL!)
+      let activeTokenOrderId: string | null = null;
+      try {
+        const tcRes = await fetch('/api/topup/token-context', { cache: 'no-store' });
+        if (tcRes.ok) {
+          const tc = await tcRes.json();
+          if (!isCancelled && tc && (tc.active || tc.expired)) {
+            setTokenCtx(tc);
+            if (tc.active && tc.orderId) {
+              activeTokenOrderId = tc.orderId;
+              setSelectedEsimId(tc.orderId);
+              doSearch({ orderId: tc.orderId });
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
 
       try {
         const res = await fetch('/api/db-query', {
@@ -168,6 +199,8 @@ export default function TopUpPage() {
           if (!isCancelled && Array.isArray(data) && data.length > 0) {
             setUserEsims(data);
 
+            if (activeTokenOrderId) return;
+
             let matched: UserEsim | null = null;
             if (paramOrderId) {
               matched = data.find((e: UserEsim) => e.id === paramOrderId) ?? null;
@@ -178,10 +211,7 @@ export default function TopUpPage() {
 
             if (matched) {
               setSelectedEsimId(matched.id);
-              if (matched.iccid) {
-                setIccid(matched.iccid);
-              }
-              doSearch({ orderId: matched.id, iccid: matched.iccid });
+              doSearch({ orderId: matched.id });
               return;
             }
           }
@@ -191,6 +221,8 @@ export default function TopUpPage() {
       } finally {
         if (!isCancelled) setLoadingUserEsims(false);
       }
+
+      if (activeTokenOrderId) return;
 
       // Guest / manual fallback if parameter was present
       if (paramOrderId) {
@@ -301,18 +333,60 @@ export default function TopUpPage() {
     open();
   };
 
+  const activeUsageOrderId =
+    tokenCtx?.active && tokenCtx.orderId
+      ? tokenCtx.orderId
+      : selectedEsimId !== 'manual' && userEsims.some((e) => e.id === selectedEsimId)
+        ? selectedEsimId
+        : null;
+
+  const activeUsageUrl =
+    tokenCtx?.active && tokenCtx.orderId && activeUsageOrderId === tokenCtx.orderId
+      ? '/api/esims/current/usage'
+      : activeUsageOrderId
+        ? `/api/esims/${encodeURIComponent(activeUsageOrderId)}/usage`
+        : undefined;
+
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-2xl px-4 pt-12 pb-28 sm:pb-16">
       {/* Header */}
       <div className="mb-8 text-center">
         <div className="flex justify-center mb-3">
           <TopUpIcon size={48} />
         </div>
         <h1 className="text-3xl font-black text-slate-900 tracking-tight">{t('topup_page_title')}</h1>
-        <p className="mt-2 text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
+        <p className="mt-2 text-sm text-[#475569] max-w-lg mx-auto leading-relaxed">
           {t('topup_page_sub')}
         </p>
       </div>
+
+      {/* Friendly notice when /t/{token} was invalid or expired — falls back to ICCID input */}
+      {tokenCtx?.expired && (
+        <div
+          role="status"
+          data-usage-token-expired="true"
+          className="mb-6 rounded-2xl border border-[#f59e0b]/40 bg-[#fef3c7] px-4 py-3.5 text-sm font-medium text-[#92400e]"
+        >
+          {t('usage_token_expired_notice' as any)}
+        </div>
+      )}
+
+      {/* Authenticated / Token-Authorized Usage & Validity Card (NEVER shown for bare ICCID lookup) */}
+      {activeUsageOrderId && activeUsageUrl && (
+        <div className="mb-8">
+          <EsimUsageCard
+            key={activeUsageOrderId}
+            orderId={activeUsageOrderId}
+            usageUrl={activeUsageUrl}
+            fallbackPlan={tokenCtx?.plan || ''}
+            fallbackCountry={tokenCtx?.country || ''}
+            fallbackIccidMasked={tokenCtx?.iccidMasked || ''}
+            onTopUpClick={() => {
+              packagesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+        </div>
+      )}
 
       {/* Quick eSIM Selector for Logged-In Customers */}
       {userEsims.length > 0 && (
@@ -417,10 +491,12 @@ export default function TopUpPage() {
             {loading ? '…' : t('topup_search')}
           </button>
         </div>
-        <p id="iccid-hint" className="mt-2 text-xs text-slate-400">
+        <p id="iccid-hint" className="mt-2 text-xs text-[#475569]">
           {t('topup_iccid_hint')}
         </p>
       </form>
+
+      <div ref={packagesSectionRef} />
 
       {/* Error Banner */}
       {error && !eligibility && (

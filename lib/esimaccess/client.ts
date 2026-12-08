@@ -6,6 +6,7 @@
  * Prices:   1/10 000 USD  →  divide by 10 000 to get USD dollars
  * Volume:   bytes         →  divide by 1 073 741 824 to get GB
  */
+import crypto from 'node:crypto';
 import type {
   EsimAccessListResponse,
   EsimAccessAllocateResponse,
@@ -13,44 +14,117 @@ import type {
   TopUpOrderResponse,
   EsimStatusResponse,
   EsimAccessPackage,
+  EsimDetail,
   TariffType,
+  EsimQueryProfile,
+  EsimUsageQueryItem,
 } from './types';
 
-export type { EsimAccessPackage };
+export type { EsimAccessPackage, EsimDetail, EsimQueryProfile, EsimUsageQueryItem };
 
-// ── Config ───────────────────────────────────────────────────
+/** Mask any sensitive token/ID/ICCID to its last 4 chars for safe logging. */
+export function maskTail(value: string | null | undefined): string {
+  if (!value) return '…';
+  const clean = String(value).trim();
+  if (clean.length <= 4) return '…' + clean;
+  return '…' + clean.slice(-4);
+}
+
+/**
+ * Safely parse eSIM Access UTC date strings (e.g. "2027-04-29T10:47:50+0000" or ISO).
+ * Returns canonical UTC ISO string or null if invalid. Never throws.
+ */
+export function parseProviderUtcDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Normalize "+0000" / "-0500" timezone offset to "+00:00"
+  const normalized = trimmed.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+function toFiniteNumberOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toIntOrNull(v: unknown): number | null {
+  const n = toFiniteNumberOrNull(v);
+  return n !== null ? Math.trunc(n) : null;
+}
+
+// ── Config & HMAC-SHA256 Signing ─────────────────────────────
 
 function getConfig() {
   const apiUrl     = process.env.ESIMACCESS_API_URL;
   const accessCode = process.env.ESIMACCESS_ACCESS_CODE;
+  const secretKey  = process.env.ESIMACCESS_SECRET_KEY || '';
   if (!apiUrl || !accessCode) {
     throw new Error(
       'Missing esimaccess config: set ESIMACCESS_API_URL and ESIMACCESS_ACCESS_CODE'
     );
   }
-  return { apiUrl, accessCode };
+  return { apiUrl, accessCode, secretKey };
+}
+
+/**
+ * Build eSIM Access Open API v1 request headers.
+ * When ESIMACCESS_SECRET_KEY is configured, signs every request with HMAC-SHA256:
+ *   signData  = timestamp + requestId + accessCode + rawBody
+ *   signature = HMAC-SHA256(signData, secretKey).hex().toLowerCase()
+ */
+export function buildSignedEsimHeaders(
+  rawBody: string,
+  opts?: { accessCode?: string; secretKey?: string; timestamp?: string; requestId?: string }
+): Record<string, string> {
+  const cfg = opts?.accessCode !== undefined
+    ? { accessCode: opts.accessCode, secretKey: opts.secretKey ?? '' }
+    : getConfig();
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'RT-AccessCode': cfg.accessCode,
+  };
+
+  if (cfg.secretKey) {
+    const timestamp = opts?.timestamp ?? Date.now().toString();
+    const requestId = opts?.requestId ?? crypto.randomUUID();
+    const signData = `${timestamp}${requestId}${cfg.accessCode}${rawBody}`;
+    const signature = crypto
+      .createHmac('sha256', cfg.secretKey)
+      .update(signData)
+      .digest('hex')
+      .toLowerCase();
+
+    headers['RT-Timestamp'] = timestamp;
+    headers['RT-RequestID'] = requestId;
+    headers['RT-Signature'] = signature;
+  }
+
+  return headers;
 }
 
 async function esimRequest<T>(
   endpoint: string,
   body: Record<string, unknown>
 ): Promise<T> {
-  const { apiUrl, accessCode } = getConfig();
+  const { apiUrl } = getConfig();
   const url = `${apiUrl}${endpoint}`;
+  const rawBody = JSON.stringify(body);
+  const headers = buildSignedEsimHeaders(rawBody);
 
   const res = await fetch(url, {
     method:  'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'RT-AccessCode': accessCode,
-    },
-    body:   JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    headers,
+    body:    rawBody,
+    signal:  AbortSignal.timeout(30_000),
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`esimaccess HTTP ${res.status} on ${endpoint}: ${text}`);
+    throw new Error(`esimaccess HTTP ${res.status} on ${endpoint}`);
   }
 
   return res.json() as Promise<T>;
@@ -553,6 +627,8 @@ export async function allocateEsim(
       lpaCode = `LPA:1$${smdpAddress}$${matchingId}`;
     }
 
+    const pkg0 = Array.isArray(esim.packageList) ? esim.packageList[0] : null;
+
     return {
       success: true,
       errorCode: '0',
@@ -565,6 +641,22 @@ export async function allocateEsim(
         apn: esim.apn || 'internet',
         msisdn: esim.msisdn || '',
         shortUrl: esim.shortUrl || esim.short_url,
+        esimTranNo: esim.esimTranNo ? String(esim.esimTranNo) : null,
+        providerOrderNo: esim.orderNo ? String(esim.orderNo) : (orderRes.obj?.orderNo ? String(orderRes.obj.orderNo) : null),
+        expiredTime: parseProviderUtcDate(esim.expiredTime),
+        activateTime: parseProviderUtcDate(esim.activateTime),
+        totalDuration: toIntOrNull(esim.totalDuration ?? pkg0?.duration),
+        durationUnit: typeof (esim.durationUnit ?? pkg0?.durationUnit) === 'string'
+          ? String(esim.durationUnit ?? pkg0?.durationUnit).toUpperCase()
+          : null,
+        totalVolume: toFiniteNumberOrNull(esim.totalVolume ?? pkg0?.volume),
+        orderUsage: toFiniteNumberOrNull(esim.orderUsage),
+        dataType: toIntOrNull(esim.dataType ?? pkg0?.dataType),
+        supportTopUpType: toIntOrNull(esim.supportTopUpType ?? pkg0?.supportTopUpType),
+        smsStatus: toIntOrNull(esim.smsStatus ?? pkg0?.smsStatus),
+        esimStatus: esim.esimStatus ? String(esim.esimStatus) : null,
+        smdpStatus: esim.smdpStatus ? String(esim.smdpStatus) : null,
+        locationCode: typeof pkg0?.locationCode === 'string' ? pkg0.locationCode : null,
       }
     };
   }
@@ -612,7 +704,7 @@ export async function allocateEsim(
         }
       }
       
-      console.log(`[esimaccess] Profile not ready yet for order ${orderRes.obj?.orderNo}. Response:`, JSON.stringify(queryRes));
+      console.log(`[esimaccess] Profile not ready yet for order ${maskTail(orderRes.obj?.orderNo)} (attempt ${attempt}/${maxRetries})`);
     } catch (err) {
       console.warn(`[esimaccess] Query attempt ${attempt} failed:`, (err as Error).message);
     }
@@ -876,5 +968,177 @@ export async function fetchDiscountRules(discountRuleCode?: string): Promise<{
   return esimRequest('/discountRule/list', {
     discountRuleCode: discountRuleCode ?? '',
   });
+}
+
+// ── Update 2: eSIM Query (by esimTranNo / orderNo / iccid), Usage Batch, SMS & Webhooks ──
+
+function parseEsimQueryItem(e: any): EsimQueryProfile {
+  const pkg0 = Array.isArray(e?.packageList) ? e.packageList[0] : null;
+  const rawDaily =
+    e?.dailyHighspeedBytes ??
+    e?.dailyVolume ??
+    e?.dailyData ??
+    pkg0?.dailyVolume ??
+    null;
+
+  return {
+    esimTranNo: e?.esimTranNo ? String(e.esimTranNo) : null,
+    orderNo: e?.orderNo ? String(e.orderNo) : null,
+    iccid: e?.iccid ? String(e.iccid) : null,
+    esimStatus: e?.esimStatus ? String(e.esimStatus) : null,
+    smdpStatus: e?.smdpStatus ? String(e.smdpStatus) : null,
+    expiredTime: parseProviderUtcDate(e?.expiredTime),
+    activateTime: parseProviderUtcDate(e?.activateTime),
+    totalVolume: toFiniteNumberOrNull(e?.totalVolume),
+    orderUsage: toFiniteNumberOrNull(e?.orderUsage),
+    totalDuration: toIntOrNull(e?.totalDuration ?? pkg0?.duration),
+    durationUnit: typeof (e?.durationUnit ?? pkg0?.durationUnit) === 'string'
+      ? String(e?.durationUnit ?? pkg0?.durationUnit).toUpperCase()
+      : null,
+    dataType: toIntOrNull(e?.dataType ?? pkg0?.dataType),
+    supportTopUpType: toIntOrNull(e?.supportTopUpType ?? pkg0?.supportTopUpType),
+    smsStatus: toIntOrNull(e?.smsStatus ?? pkg0?.smsStatus),
+    locationCode: typeof pkg0?.locationCode === 'string' ? pkg0.locationCode : null,
+    dailyHighspeedBytes: toFiniteNumberOrNull(rawDaily),
+  };
+}
+
+/**
+ * Query eSIM profile metadata via POST /esim/query.
+ * Prefers esimTranNo (primary key); falls back to orderNo or iccid.
+ * Missing fields remain null (never coerced to 0).
+ */
+export async function queryEsimProfiles(params: {
+  esimTranNo?: string;
+  orderNo?: string;
+  iccid?: string;
+  pageNum?: number;
+  pageSize?: number;
+}): Promise<{ success: boolean; errorCode?: string | null; profiles: EsimQueryProfile[] }> {
+  const payload: Record<string, unknown> = {
+    pager: {
+      pageNum: params.pageNum ?? 1,
+      pageSize: params.pageSize ?? 20,
+    },
+  };
+  if (params.esimTranNo) payload.esimTranNo = params.esimTranNo;
+  if (params.orderNo) payload.orderNo = params.orderNo;
+  if (params.iccid) payload.iccid = params.iccid;
+
+  const res = await esimRequest<any>('/esim/query', payload);
+  if (!res || res.success === false) {
+    return {
+      success: false,
+      errorCode: res?.errorCode ?? 'QUERY_FAILED',
+      profiles: [],
+    };
+  }
+
+  const rawList: any[] =
+    res.obj?.esimList ??
+    res.obj?.records ??
+    res.obj?.list ??
+    (Array.isArray(res.obj) ? res.obj : []);
+
+  return {
+    success: true,
+    errorCode: null,
+    profiles: rawList.map(parseEsimQueryItem),
+  };
+}
+
+/**
+ * Batch query data usage via POST /esim/usage/query (up to 10 esimTranNo per request).
+ * Per eSIM Access docs, usage updates every 2–3 hours (not real-time).
+ */
+export async function queryEsimUsageBatch(
+  esimTranNoList: string[]
+): Promise<{ success: boolean; errorCode?: string | null; items: EsimUsageQueryItem[] }> {
+  const unique = Array.from(new Set(esimTranNoList.filter(Boolean))).slice(0, 10);
+  if (unique.length === 0) {
+    return { success: true, errorCode: null, items: [] };
+  }
+
+  const res = await esimRequest<any>('/esim/usage/query', {
+    esimTranNoList: unique,
+  });
+
+  if (!res || res.success === false) {
+    return {
+      success: false,
+      errorCode: res?.errorCode ?? 'USAGE_QUERY_FAILED',
+      items: [],
+    };
+  }
+
+  const list: any[] = res.obj?.esimUsageList ?? [];
+  const items: EsimUsageQueryItem[] = list
+    .filter((u) => u && u.esimTranNo)
+    .map((u) => {
+      const rawDaily =
+        u.dailyHighspeedBytes ??
+        u.dailyVolume ??
+        u.dailyData ??
+        u.dailyLimit ??
+        null;
+      return {
+        esimTranNo: String(u.esimTranNo),
+        dataUsage: toFiniteNumberOrNull(u.dataUsage),
+        totalData: toFiniteNumberOrNull(u.totalData),
+        lastUpdateTime: parseProviderUtcDate(u.lastUpdateTime),
+        dailyHighspeedBytes: toFiniteNumberOrNull(rawDaily),
+      };
+    });
+
+  return {
+    success: true,
+    errorCode: null,
+    items,
+  };
+}
+
+/**
+ * Send an SMS directly to an installed eSIM via POST /esim/sendSms, addressed by esimTranNo.
+ * No delivery receipt is provided by eSIM Access (only success flag).
+ */
+export async function sendEsimSms(params: {
+  esimTranNo: string;
+  message: string;
+}): Promise<{ success: boolean; errorCode?: string | null; errorMsg?: string | null }> {
+  const res = await esimRequest<any>('/esim/sendSms', {
+    esimTranNo: params.esimTranNo,
+    message: params.message,
+  });
+  return {
+    success: Boolean(res?.success),
+    errorCode: res?.errorCode ?? null,
+    errorMsg: res?.errorMsg ?? null,
+  };
+}
+
+/** Save webhook URL at eSIM Access via POST /webhook/save. */
+export async function saveWebhookUrl(
+  webhookUrl: string
+): Promise<{ success: boolean; errorCode?: string | null; errorMsg?: string | null }> {
+  const res = await esimRequest<any>('/webhook/save', { webhook: webhookUrl });
+  return {
+    success: Boolean(res?.success),
+    errorCode: res?.errorCode ?? null,
+    errorMsg: res?.errorMsg ?? null,
+  };
+}
+
+/** Query currently configured webhook URL at eSIM Access via POST /webhook/query. */
+export async function queryWebhookUrl(): Promise<{
+  success: boolean;
+  webhook: string;
+  errorCode?: string | null;
+}> {
+  const res = await esimRequest<any>('/webhook/query', {});
+  return {
+    success: Boolean(res?.success),
+    webhook: typeof res?.obj?.webhook === 'string' ? res.obj.webhook : '',
+    errorCode: res?.errorCode ?? null,
+  };
 }
 

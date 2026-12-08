@@ -18,6 +18,8 @@ export interface ConsolidatedOrderItem {
   apn?: string | null;
   lpaCode?: string | null;
   overviewUrl?: string | null;
+  usageCheckUrl?: string | null;
+  usageSmsEnabled?: boolean;
   // top_up fields
   topUpIccid?: string | null;
 }
@@ -251,6 +253,15 @@ export function buildConsolidatedOrderHtml(data: ConsolidatedOrderData): string 
               • <strong>Android:</strong> ${isDe ? 'Einstellungen → Netzwerk → SIM-Karten → eSIM hinzufügen' : 'Settings → Network → SIM cards → Add eSIM'}<br/>
               • <strong>Roaming:</strong> ${isDe ? 'Vor Ort Roaming für diese eSIM aktivieren.' : 'Enable Data Roaming for this eSIM at your destination.'}
             </div>
+            ${
+              item.usageSmsEnabled !== false && item.usageCheckUrl
+                ? `
+            <div style="margin-top:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; font-size:12px; color:#334155;">
+              <strong>${isDe ? 'Restvolumen und Gültigkeit jederzeit prüfen' : 'Check remaining data and validity anytime'}:</strong><br/>
+              <a href="${item.usageCheckUrl}" style="color:#2563eb; text-decoration:underline; word-break:break-all;">${item.usageCheckUrl}</a>
+            </div>`
+                : ''
+            }
           </div>`;
         })
         .join('')}
@@ -298,6 +309,9 @@ export function buildConsolidatedOrderText(data: ConsolidatedOrderData): string 
     text += `ICCID: ${isTopUp ? item.topUpIccid || item.iccid : item.iccid}\n`;
     if (!isTopUp && item.smdpAddress) {
       text += `SM-DP+: ${item.smdpAddress}\nActivation Code: ${item.activationCode}\n`;
+    }
+    if (!isTopUp && item.usageSmsEnabled !== false && item.usageCheckUrl) {
+      text += `${isDe ? 'Restvolumen und Gültigkeit jederzeit prüfen' : 'Check remaining data and validity anytime'}: ${item.usageCheckUrl}\n`;
     }
     text += `\n`;
   });

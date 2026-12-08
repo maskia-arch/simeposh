@@ -113,6 +113,7 @@ export default async function DataCalculatorPage() {
     { q: t('calc_faq_q3' as any), a: t('calc_faq_a3' as any), topupLink: false },
     { q: t('calc_faq_q4' as any), a: t('calc_faq_a4' as any), topupLink: false },
     { q: t('calc_faq_q5' as any), a: t('calc_faq_a5' as any), topupLink: true },
+    { q: t('calc_faq_q6' as any), a: t('calc_faq_a6' as any), topupLink: false },
   ];
 
   // JSON-LD: WebApplication (strictly NO ratings, NO prices), BreadcrumbList, FAQPage

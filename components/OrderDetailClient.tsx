@@ -25,6 +25,9 @@ interface OrderDetailClientProps {
     short_url?: string | null;
     esim_status?: string | null;
     overviewUrl?: string | null;
+    usageSmsEnabled?: boolean;
+    usageCheckUrl?: string | null;
+    isExpired?: boolean;
   };
   tariff: {
     id?: string;
@@ -234,6 +237,10 @@ export function OrderDetailClient({
     qrCodeUrl: order.qr_code_url || null,
     esimStatus: order.esim_status || null,
     overviewUrl: installUrl,
+    setupToken: order.setup_token || null,
+    usageSmsEnabled: order.usageSmsEnabled !== false,
+    usageCheckUrl: order.usageCheckUrl ?? null,
+    isExpired: Boolean(order.isExpired),
   } : null;
 
   return (

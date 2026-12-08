@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server';
 import { getEsimOverviewUrl } from '@/lib/url';
 import { isUuid } from '@/lib/utils';
 import { query as runRawQuery } from '@/lib/db';
+import { buildShortUsageUrl, ensureUsageTokenForOrder } from '@/lib/usage-token';
 
 export interface OrderLookupItem {
   id: string;
@@ -24,6 +25,9 @@ export interface OrderLookupItem {
   topUpIccid: string | null;
   tariffName: string;
   overviewUrl: string | null;
+  usageSmsEnabled: boolean;
+  usageCheckUrl: string | null;
+  isExpired: boolean;
 }
 
 export interface OrderLookupResult {
@@ -44,7 +48,7 @@ export async function lookupOrderData(rawRef: string | null | undefined): Promis
 
   const service = createServiceClient();
   const selectFields =
-    'id, status, amount_eur, period_num, iccid, apn, smdp_address, activation_code, qr_code_url, esim_status, created_at, customer_email, order_type, top_up_iccid, setup_token, tariffs(name, country_code, country_name, flag_emoji, data_gb, validity_days)';
+    'id, status, amount_eur, period_num, iccid, apn, smdp_address, activation_code, qr_code_url, esim_status, esim_tran_no, esim_expired_at, usage_sms_enabled, created_at, customer_email, order_type, top_up_iccid, setup_token, tariffs(name, country_code, country_name, flag_emoji, data_gb, validity_days)';
 
   // 1. Primary: match by checkout_ref
   const { data: initialData, error } = await service
@@ -157,31 +161,53 @@ export async function lookupOrderData(rawRef: string | null | undefined): Promis
     console.error('[order-lookup] session check failed:', err);
   }
 
-  const orders: OrderLookupItem[] = data.map((o: any) => {
-    const installUrl = o.setup_token ? getEsimOverviewUrl(o.setup_token) : null;
-    return {
-      id:             o.id,
-      status:         o.status,
-      amountEur:      o.amount_eur,
-      countryCode:    o.tariffs?.country_code ?? null,
-      countryName:    o.tariffs?.country_name ?? 'eSIM',
-      flag:           o.tariffs?.flag_emoji ?? null,
-      dataGb:         o.tariffs?.data_gb ?? null,
-      validityDays:   o.period_num ?? o.tariffs?.validity_days ?? 0,
-      iccid:          o.iccid,
-      apn:            o.apn || 'internet',
-      shortUrl:       installUrl,
-      setupToken:     o.setup_token ?? null,
-      smdpAddress:    o.smdp_address,
-      activationCode: o.activation_code,
-      qrCodeUrl:      o.qr_code_url,
-      esimStatus:     o.esim_status,
-      orderType:      o.order_type || 'new_esim',
-      topUpIccid:     o.top_up_iccid || o.iccid,
-      tariffName:     o.tariffs?.name || (o.order_type === 'top_up' ? 'Top-Up' : 'eSIM'),
-      overviewUrl:    installUrl,
-    };
-  });
+  const orders: OrderLookupItem[] = await Promise.all(
+    data.map(async (o: any) => {
+      const installUrl = o.setup_token ? getEsimOverviewUrl(o.setup_token) : null;
+      const usageSmsEnabled = o.usage_sms_enabled !== false;
+      const isExpired = Boolean(
+        o.esim_expired_at && new Date(o.esim_expired_at).getTime() <= Date.now()
+      );
+      let usageCheckUrl: string | null = null;
+      if (o.order_type !== 'top_up' && usageSmsEnabled && o.esim_tran_no) {
+        try {
+          const tok = await ensureUsageTokenForOrder({
+            orderId: o.id,
+            esimTranNo: o.esim_tran_no,
+            expiredTime: o.esim_expired_at ?? null,
+          });
+          usageCheckUrl = buildShortUsageUrl(tok.token);
+        } catch {
+          usageCheckUrl = null;
+        }
+      }
+      return {
+        id:             o.id,
+        status:         o.status,
+        amountEur:      o.amount_eur,
+        countryCode:    o.tariffs?.country_code ?? null,
+        countryName:    o.tariffs?.country_name ?? 'eSIM',
+        flag:           o.tariffs?.flag_emoji ?? null,
+        dataGb:         o.tariffs?.data_gb ?? null,
+        validityDays:   o.period_num ?? o.tariffs?.validity_days ?? 0,
+        iccid:          o.iccid,
+        apn:            o.apn || 'internet',
+        shortUrl:       installUrl,
+        setupToken:     o.setup_token ?? null,
+        smdpAddress:    o.smdp_address,
+        activationCode: o.activation_code,
+        qrCodeUrl:      o.qr_code_url,
+        esimStatus:     o.esim_status,
+        orderType:      o.order_type || 'new_esim',
+        topUpIccid:     o.top_up_iccid || o.iccid,
+        tariffName:     o.tariffs?.name || (o.order_type === 'top_up' ? 'Top-Up' : 'eSIM'),
+        overviewUrl:    installUrl,
+        usageSmsEnabled,
+        usageCheckUrl,
+        isExpired,
+      };
+    })
+  );
 
   const allDone = orders.every(
     (o) =>

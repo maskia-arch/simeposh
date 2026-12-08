@@ -259,11 +259,13 @@ export function recommendTariff(
   const bestTravel = travelCandidates[0] ?? null;
 
   // 2. Unlimited pools partitioned by type and sorted strictly by cheapest totalPriceCents
+  // Filter out implausible dailyMb (>= 500,000 MB, e.g. ~999 GB provider data error)
   const validUnlimited = offers.filter(
     (o): o is CalculatorUnlimitedOffer =>
       isUnlimitedOffer(o) &&
       typeof o.dailyMb === 'number' &&
       o.dailyMb > 0 &&
+      o.dailyMb < 500_000 &&
       typeof o.totalPriceCents === 'number' &&
       o.totalPriceCents > 0
   );

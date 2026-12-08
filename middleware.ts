@@ -653,9 +653,12 @@ export async function middleware(request: NextRequest) {
     normalizedPath.startsWith('/esim/') ||
     normalizedPath.startsWith('/unlimited/');
 
+  const hasUsageTokenCookie =
+    request.cookies.has('puresim_usage_ctx') || request.cookies.has('puresim_usage_token_err');
+
   if (isSetupRoute) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  } else if (normalizedPath === '/topup' && request.nextUrl.search) {
+  } else if (normalizedPath === '/topup' && (request.nextUrl.search || hasUsageTokenCookie)) {
     response.headers.set('X-Robots-Tag', 'noindex, follow');
   } else if (pathname.startsWith('/esim-overview')) {
     response.headers.set('X-Robots-Tag', 'noindex, follow');
@@ -666,7 +669,12 @@ export async function middleware(request: NextRequest) {
     normalizedPath.startsWith('/checkout') ||
     normalizedPath.startsWith('/api/crypto/checkout');
 
-  const isNoStoreRoute = isCartOrCheckout || isOrderRoute || isSetupRoute || is404Route;
+  const isNoStoreRoute =
+    isCartOrCheckout ||
+    isOrderRoute ||
+    isSetupRoute ||
+    is404Route ||
+    (normalizedPath === '/topup' && hasUsageTokenCookie);
 
   if (isRscRequest) {
     // RSC responses must NEVER be cached by edge CDN or proxies
@@ -704,6 +712,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|api/webhooks|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|t/|api/webhooks|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

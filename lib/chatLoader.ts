@@ -393,40 +393,42 @@ function getChatLocale(): string {
       if (realBbl) {
         realBbl.setAttribute('aria-label', texts.open);
       }
-      if (!document.getElementById('vs25-custom-style')) {
-        const style = document.createElement('style');
+      const isMobileButtonProtected =
+        window.location.pathname.includes('/topup') ||
+        window.location.pathname.includes('/data-calculator');
+      let style = document.getElementById('vs25-custom-style') as HTMLStyleElement | null;
+      if (!style) {
+        style = document.createElement('style');
         style.id = 'vs25-custom-style';
-        style.textContent = `
-          @media (max-width: 768px) {
-            #vs25-bbl, #vs25 .vs25-bbl {
-              right: 16px !important;
-              left: auto !important;
-              bottom: calc(${window.location.pathname.includes('/unlimited') || window.location.pathname.includes('/tariffs') ? '140px' : '24px'} + env(safe-area-inset-bottom, 0px)) !important;
-            }
-          }
-          .vs25-tg-banner {
-            background: #f8fafc;
-            border-bottom: 1px solid #e2e8f0;
-            padding: 8px 14px;
-            font-size: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-          }
-          .vs25-tg-banner a {
-            color: #2563eb;
-            font-weight: 600;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-          }
-          .vs25-tg-banner a:hover {
-            text-decoration: underline;
-          }
-        `;
         document.head.appendChild(style);
       }
+      style.textContent = `
+        @media (max-width: 767px) {
+          #vs25-bbl, #vs25 .vs25-bbl {
+            ${isMobileButtonProtected ? 'display: none !important;' : `right: 16px !important; left: auto !important; bottom: calc(${window.location.pathname.includes('/unlimited') || window.location.pathname.includes('/tariffs') ? '140px' : '24px'} + env(safe-area-inset-bottom, 0px)) !important;`}
+          }
+        }
+        .vs25-tg-banner {
+          background: #f8fafc;
+          border-bottom: 1px solid #e2e8f0;
+          padding: 8px 14px;
+          font-size: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .vs25-tg-banner a {
+          color: #2563eb;
+          font-weight: 600;
+          text-decoration: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .vs25-tg-banner a:hover {
+          text-decoration: underline;
+        }
+      `;
 
       // Update header title & subtitle
       const nameEl = document.querySelector('.vs25-hdr-name');

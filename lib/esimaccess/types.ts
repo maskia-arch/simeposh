@@ -89,12 +89,54 @@ export interface EsimDetail {
   msisdn:      string;
   /** esimaccess universal one-click install link (shareable). */
   shortUrl?:   string;
+  /** Primary eSIM identifier from eSIM Access (preferred over ICCID because ICCIDs may be recycled). */
+  esimTranNo?: string | null;
+  providerOrderNo?: string | null;
+  expiredTime?: string | null;
+  activateTime?: string | null;
+  totalDuration?: number | null;
+  durationUnit?: string | null;
+  totalVolume?: number | null;
+  orderUsage?: number | null;
+  dataType?: number | null;
+  supportTopUpType?: number | null;
+  smsStatus?: number | null;
+  esimStatus?: string | null;
+  smdpStatus?: string | null;
+  locationCode?: string | null;
 }
 
 export interface EsimAccessAllocateResponse {
   success:   boolean;
   errorCode: string;
   obj:       EsimDetail;
+}
+
+export interface EsimQueryProfile {
+  esimTranNo: string | null;
+  orderNo: string | null;
+  iccid: string | null;
+  esimStatus: string | null;
+  smdpStatus: string | null;
+  expiredTime: string | null;
+  activateTime: string | null;
+  totalVolume: number | null;
+  orderUsage: number | null;
+  totalDuration: number | null;
+  durationUnit: string | null;
+  dataType: number | null;
+  supportTopUpType: number | null;
+  smsStatus: number | null;
+  locationCode: string | null;
+  dailyHighspeedBytes: number | null;
+}
+
+export interface EsimUsageQueryItem {
+  esimTranNo: string;
+  dataUsage: number | null;
+  totalData: number | null;
+  lastUpdateTime: string | null;
+  dailyHighspeedBytes?: number | null;
 }
 
 // ─── Top-Up ───────────────────────────────────────────────────

@@ -1,5 +1,7 @@
 import { MetadataRoute } from 'next';
 
+export const revalidate = 3600;
+
 export default function robots(): MetadataRoute.Robots {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://puresim.net';
   
@@ -17,6 +19,8 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           '/s/',
           '/*/s/',
+          '/t/',
+          '/*/t/',
           '/dashboard',
           '/*/dashboard',
           '/checkout',

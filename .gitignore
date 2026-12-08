@@ -43,6 +43,9 @@ scripts/*
 !scripts/test_sync_latam.ts
 !scripts/test_nachfix_requirements.ts
 !scripts/test-calculator-recommend.mts
+!scripts/test-update2.mts
+!scripts/backfill-esim-metadata.mjs
+!scripts/send-test-usage-sms.mjs
 fix*.txt
 
 # Local test environment & simulators (strictly local, never pushed to GitHub)
