@@ -45,22 +45,31 @@ export async function GET(request: Request) {
     // 1a. By direct order UUID
     if (isUuid(orderIdentifier)) {
       const { rows } = await query(
-        `SELECT o.id, o.customer_name, o.customer_email, o.user_id, o.status, o.payment_confirmed_at, o.iccid, o.amount_eur, t.name as tariff_name, t.country_name
+        `SELECT o.id, o.customer_name, o.customer_email, o.user_id, o.status, o.payment_confirmed_at, o.iccid, o.amount_eur, o.checkout_ref, o.setup_token, t.name as tariff_name, t.country_name
          FROM public.orders o
          LEFT JOIN public.tariffs t ON t.id = o.tariff_id
          WHERE o.id = $1`,
         [orderIdentifier]
       );
-      if (rows.length > 0) orderRow = rows[0];
+      if (rows.length > 0) {
+        orderRow = rows[0];
+        if (
+          rawRef &&
+          ((orderRow.setup_token && rawRef === orderRow.setup_token) ||
+            (orderRow.checkout_ref && rawRef === orderRow.checkout_ref))
+        ) {
+          hasCheckoutSessionProof = true;
+        }
+      }
     }
 
-    // 1b. By checkout_ref (session proof)
+    // 1b. By checkout_ref or opaque setup_token (session proof)
     if (!orderRow && rawRef) {
       const { rows } = await query(
-        `SELECT o.id, o.customer_name, o.customer_email, o.user_id, o.status, o.payment_confirmed_at, o.iccid, o.amount_eur, t.name as tariff_name, t.country_name
+        `SELECT o.id, o.customer_name, o.customer_email, o.user_id, o.status, o.payment_confirmed_at, o.iccid, o.amount_eur, o.checkout_ref, o.setup_token, t.name as tariff_name, t.country_name
          FROM public.orders o
          LEFT JOIN public.tariffs t ON t.id = o.tariff_id
-         WHERE o.checkout_ref = $1
+         WHERE o.checkout_ref = $1 OR o.setup_token = $1
          ORDER BY o.created_at DESC
          LIMIT 1`,
         [rawRef]
