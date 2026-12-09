@@ -335,7 +335,7 @@ export function loadChatScript(onLoad?: () => void) {
   isScriptLoading = true;
 
   const script = document.createElement('script');
-  script.src = 'https://puresimaisupport.autoacts.link/widget.js?v=2.0.0';
+  script.src = 'https://puresimaisupport.autoacts.link/widget.js?v=2.0.1';
   script.async = true;
 
   script.onload = () => {
