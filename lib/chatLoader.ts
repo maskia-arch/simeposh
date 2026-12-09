@@ -335,7 +335,7 @@ export function loadChatScript(onLoad?: () => void) {
   isScriptLoading = true;
 
   const script = document.createElement('script');
-  script.src = 'https://puresimaisupport.autoacts.link/widget.js';
+  script.src = 'https://puresimaisupport.autoacts.link/widget.js?v=2.0.0';
   script.async = true;
 
   script.onload = () => {
@@ -388,9 +388,12 @@ function getChatLocale(): string {
     const enhanceWidgetUI = () => {
       const loc = getChatLocale();
       const texts = CHAT_I18N[loc] || CHAT_I18N.de;
+      const isV2 =
+        typeof (window as any).__VS25_VERSION === 'string' &&
+        (window as any).__VS25_VERSION.startsWith('2.');
 
       const realBbl = document.querySelector('#vs25 #vs25-bbl') || document.querySelector('button#vs25-bbl');
-      if (realBbl) {
+      if (realBbl && !isV2) {
         realBbl.setAttribute('aria-label', texts.open);
       }
       const isMobileButtonProtected =
@@ -402,12 +405,20 @@ function getChatLocale(): string {
         style.id = 'vs25-custom-style';
         document.head.appendChild(style);
       }
-      style.textContent = `
+      const mobileRule = `
         @media (max-width: 767px) {
           #vs25-bbl, #vs25 .vs25-bbl {
             ${isMobileButtonProtected ? 'display: none !important;' : `right: 16px !important; left: auto !important; bottom: calc(${window.location.pathname.includes('/unlimited') || window.location.pathname.includes('/tariffs') ? '140px' : '24px'} + env(safe-area-inset-bottom, 0px)) !important;`}
           }
         }
+      `;
+      if (isV2) {
+        style.textContent = mobileRule;
+        return;
+      }
+
+      style.textContent = `
+        ${mobileRule}
         .vs25-tg-banner {
           background: #f8fafc;
           border-bottom: 1px solid #e2e8f0;
@@ -430,7 +441,7 @@ function getChatLocale(): string {
         }
       `;
 
-      // Update header title & subtitle
+      // Update header title & subtitle (legacy v1 only)
       const nameEl = document.querySelector('.vs25-hdr-name');
       if (nameEl) {
         nameEl.textContent = texts.title;
