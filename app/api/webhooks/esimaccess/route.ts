@@ -15,6 +15,8 @@ const ESIMACCESS_WEBHOOK_IPS = new Set<string>([
   '18.136.60.197',
   '18.136.19.137',
   '54.151.164.206',
+  '52.76.129.149',
+  '18.142.83.98',
   ...(process.env.ESIMACCESS_WEBHOOK_EXTRA_IPS
     ? process.env.ESIMACCESS_WEBHOOK_EXTRA_IPS.split(',').map((s) => s.trim()).filter(Boolean)
     : []),

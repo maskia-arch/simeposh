@@ -60,8 +60,15 @@ export async function GET(request: NextRequest) {
     let isAuthorized = false;
 
     if (setupToken) {
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(setupToken)) {
+        return neutralNotFound();
+      }
       const res = await query<{ id: string }>(
-        `SELECT id FROM public.orders WHERE setup_token = $1 AND order_type = 'new_esim' LIMIT 1`,
+        `SELECT id FROM public.orders
+         WHERE setup_token = $1
+           AND order_type = 'new_esim'
+           AND status IN ('completed', 'paid', 'provisioning')
+         LIMIT 1`,
         [setupToken]
       );
       if (res.rows[0]?.id) {

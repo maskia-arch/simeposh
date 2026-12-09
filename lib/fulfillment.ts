@@ -293,7 +293,6 @@ export async function fulfillOrder(
       status:          'completed',
       iccid:           esim.iccid,
       qr_code_url:     esim.qrCodeUrl,
-      short_url:       esim.shortUrl ?? null,
       activation_code: esim.matchingId,
       smdp_address:    esim.smdpAddress,
       apn:             esim.apn,

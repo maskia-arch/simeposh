@@ -50,6 +50,10 @@ export interface EsimUsageCardProps {
   onDataLoaded?: (data: PublicUsageData) => void;
   /** Optional extra actions slot (e.g. Install / Details links on Dashboard). */
   extraActions?: React.ReactNode;
+  /** Optional external storefront base URL (e.g. "https://puresim.net" when rendered on esim.puresim.net). */
+  shopBaseUrl?: string;
+  /** Optional explicit top-up href override (used on esim.puresim.net standalone setup page). */
+  topUpHref?: string;
 }
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -114,6 +118,8 @@ export function EsimUsageCard({
   onTopUpClick,
   onDataLoaded,
   extraActions,
+  shopBaseUrl,
+  topUpHref,
 }: EsimUsageCardProps) {
   const { locale, t } = useTranslation();
   const prefix = locale === 'de' ? '' : `/${locale}`;
@@ -236,7 +242,9 @@ export function EsimUsageCard({
   const countryLabel = data?.country || fallbackCountry;
   const planLabel = data?.plan || fallbackPlan;
   const iccidLabel = data?.iccidMasked || fallbackIccidMasked;
-  const countryHref = data?.countrySlug ? `${prefix}/esim/${data.countrySlug}` : `${prefix}/tariffs`;
+  const base = (shopBaseUrl || '').replace(/\/$/, '');
+  const countryHref = `${base}${data?.countrySlug ? `${prefix}/esim/${data.countrySlug}` : `${prefix}/tariffs`}`;
+  const resolvedTopUpHref = topUpHref || `${base}${prefix}/topup?orderId=${encodeURIComponent(orderId)}`;
 
   // Volume calculation (only for non-error, installed, non-unlimited plans with valid bytes)
   const hasVolumeNumbers =
@@ -596,7 +604,7 @@ export function EsimUsageCard({
               </button>
             ) : (
               <Link
-                href={`${prefix}/topup?orderId=${encodeURIComponent(orderId)}`}
+                href={resolvedTopUpHref}
                 className={`w-full min-h-[48px] rounded-xl bg-[#2563eb] px-5 py-3 text-base font-semibold text-white hover:bg-[#1d4ed8] inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb] focus-visible:ring-offset-2 ${
                   isRedOverall ? 'ring-[3px] ring-[#b91c1c]/40' : ''
                 }`}

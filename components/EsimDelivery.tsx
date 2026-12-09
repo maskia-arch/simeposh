@@ -132,7 +132,7 @@ export function EsimDelivery({
     ? isoName(countryCode, locale)
     : esim.countryName;
 
-  const topupUrl = esim.iccid ? `${prefix}/topup?iccid=${esim.iccid}` : `${prefix}/topup`;
+  const topupUrl = smsEnabled && usageCheckUrl ? usageCheckUrl : `${prefix}/topup`;
 
   return (
     <div className="rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-6 shadow-xl shadow-slate-200/40 backdrop-blur-sm transition-all min-w-0 w-full overflow-hidden relative">

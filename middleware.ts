@@ -76,7 +76,7 @@ export async function middleware(request: NextRequest) {
 
   const isStandardUserRoute =
     normalizedPath === '/' ||
-    /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|esim-overview|faq|telegram|themes)(\/|$)/i.test(normalizedPath) ||
+    /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|setup-view|esim-overview|faq|telegram|themes)(\/|$)/i.test(normalizedPath) ||
     /^\/[a-zA-Z0-9_-]+\/[0-9]+$/.test(normalizedPath) ||
     pathname.startsWith('/api/');
 
@@ -385,6 +385,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Dynamic subdomain handler for esim.puresim.net / esim.puresim.com
+  const isLocalHost = cleanHost === 'localhost' || cleanHost === '127.0.0.1' || cleanHost === '0.0.0.0';
   if (cleanHost.startsWith('esim.')) {
     const mainDomain = cleanHost.replace(/^esim\./, '') || 'puresim.net';
 
@@ -395,27 +396,36 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/_next');
 
     if (!isStaticOrApi) {
-      // 1. If path is already /esim-overview/... or /setup-view/..., allow pass-through
-      if (pathname.startsWith('/esim-overview') || pathname.startsWith('/setup-view')) {
+      // 1. Allow /s/..., /setup-view/..., /esim-overview/... (with or without language prefix)
+      if (
+        normalizedPath.startsWith('/esim-overview') ||
+        normalizedPath.startsWith('/setup-view') ||
+        normalizedPath.startsWith('/s/')
+      ) {
         // Proceed normally
       }
-      // 2. If path is /s/... (the opaque setup token route), allow pass-through
-      else if (pathname.startsWith('/s/')) {
-        // Proceed normally
-      }
-      // 3. If path is root '/' or webshop route, REDIRECT to main domain (puresim.net)
+      // 2. If path is root '/' or webshop route, REDIRECT to main domain (puresim.net)
       else if (
-        pathname === '/' ||
+        normalizedPath === '/' ||
         /^\/(tariffs|esim|unlimited|data-calculator|cart|checkout|dashboard|login|register|reviews|blog|agb|datenschutz|refund-policy|order|topup|telegram|faq)/i.test(normalizedPath)
       ) {
         return NextResponse.redirect(new URL(pathname + request.nextUrl.search, `https://${mainDomain}`), 302);
       }
-      // 4. Any other unknown route on esim.puresim.net -> proceed to Next.js catchall 404 (rendered HTML shell)
+      // 3. Legacy /{invoiceId}/{iccid} or unknown route -> proceed to Next.js route/404
     }
   } else {
-    // On main domain (puresim.net), allow /esim-overview/... to proceed directly to route.ts for 301 to /s/<token>
-    if (pathname.startsWith('/esim-overview/')) {
-      // Proceed normally
+    // On main domain (puresim.net) in production, redirect /s/<token> and /setup-view/<token> to https://esim.puresim.net/s/<token>
+    if (!isLocalHost && (normalizedPath.startsWith('/s/') || normalizedPath.startsWith('/setup-view/'))) {
+      const tokenPart = normalizedPath.replace(/^\/(s|setup-view)\//, '').split('/')[0]?.trim();
+      if (tokenPart) {
+        const canonicalMain = cleanHost.replace(/^www\./, '') || 'puresim.net';
+        const target = new URL(`${langPrefix}/s/${encodeURIComponent(tokenPart)}`, `https://esim.${canonicalMain}`);
+        const res = NextResponse.redirect(target, 301);
+        res.headers.set('Cache-Control', 'private, no-store');
+        res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+        res.headers.set('Referrer-Policy', 'no-referrer');
+        return res;
+      }
     }
   }
 
@@ -431,7 +441,7 @@ export async function middleware(request: NextRequest) {
     pathname === '/llms.txt' ||
     pathname.includes('.');
 
-  const VALID_PAGE_ROUTE_REGEX = /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|faq|telegram|themes)(\/|$)/i;
+  const VALID_PAGE_ROUTE_REGEX = /^\/(ai|cart|checkout|order|tariffs|esim|unlimited|configurator|data-calculator|blog|reviews|dashboard|agb|datenschutz|refund-policy|login|register|forgot-password|reset-password|topup|success|s|setup-view|esim-overview|faq|telegram|themes)(\/|$)/i;
 
   const isValidPageRoute =
     normalizedPath === '/' ||
@@ -637,7 +647,7 @@ export async function middleware(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
 
-  if (isOrderRoute) {
+  if (isOrderRoute || isSetupRoute) {
     response.headers.set('Referrer-Policy', 'no-referrer');
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   } else {

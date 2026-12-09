@@ -108,8 +108,12 @@ export default async function RootLayout({
   const locale = resolvedLocale;
   const dict = getClientDict(locale);
 
-  const host = (headerStore.get('host') || '').toLowerCase();
-  const isEsimDomain = host.startsWith('esim.');
+  const host = (headerStore.get('x-forwarded-host') || headerStore.get('host') || '').toLowerCase();
+  const normalizedLayoutPath = pathname.replace(/^\/(en|fr|es|it|nl|pl|pt|tr|sv|da|fi|cs|ro|hu)(?=\/|$)/, '') || '/';
+  const isEsimDomain =
+    host.startsWith('esim.') ||
+    normalizedLayoutPath.startsWith('/s/') ||
+    normalizedLayoutPath.startsWith('/setup-view/');
 
   // Standalone Layout for esim.puresim.net (Independent eSIM Installation Center)
   if (isEsimDomain) {
