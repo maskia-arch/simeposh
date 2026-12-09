@@ -470,11 +470,15 @@ async function recordNotificationOutcome(params: {
     | 'error';
   lang?: SmsLang | null;
   errorDetail?: string | null;
+  messageText?: string | null;
+  templateId?: SmsTemplateId | null;
+  septets?: number | null;
+  triggerSource?: string | null;
 }): Promise<boolean> {
   const res = await query<{ id: string }>(
     `INSERT INTO public.esim_sms_notifications
-       (esim_tran_no, order_id, threshold_key, usage_cycle, outcome, message_lang, error_detail)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+       (esim_tran_no, order_id, threshold_key, usage_cycle, outcome, message_lang, error_detail, message_text, template_id, septets, trigger_source)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (esim_tran_no, threshold_key, usage_cycle) DO NOTHING
      RETURNING id`,
     [
@@ -485,6 +489,10 @@ async function recordNotificationOutcome(params: {
       params.outcome,
       params.lang ?? null,
       params.errorDetail ?? null,
+      params.messageText ?? null,
+      params.templateId ?? null,
+      params.septets ?? null,
+      params.triggerSource ?? null,
     ]
   );
   return res.rows.length > 0;
@@ -548,6 +556,8 @@ export async function evaluateAndDispatchForEsim(
     return { action: 'none' };
   }
 
+  const triggerSource = opts.trigger || (opts.checkVolume ? 'cron:volume' : 'cron:time');
+
   // Mark lower superseded thresholds done first
   for (const sup of evalRes.superseded) {
     await recordNotificationOutcome({
@@ -556,10 +566,13 @@ export async function evaluateAndDispatchForEsim(
       thresholdKey: sup,
       usageCycle: cycle,
       outcome: 'skipped_superseded',
+      templateId: thresholdToTemplate(sup),
+      triggerSource,
     });
   }
 
   const threshold = evalRes.selected;
+  const templateId = thresholdToTemplate(threshold);
   const lang = resolveSmsLanguage(row.countryCode, row.locationCodes);
 
   // CRITICAL: Fresh DB read of usage_sms_enabled & sms_status directly before sendSms!
@@ -584,6 +597,8 @@ export async function evaluateAndDispatchForEsim(
       outcome: 'skipped_disabled',
       lang,
       errorDetail: 'übersprungen (deaktiviert)',
+      templateId,
+      triggerSource,
     });
     console.log(
       `[sms-alerts] ${maskTail(row.esimTranNo)} threshold=${threshold} cycle=${cycle}: übersprungen (deaktiviert)`
@@ -600,6 +615,8 @@ export async function evaluateAndDispatchForEsim(
       outcome: 'skipped_sms_status',
       lang,
       errorDetail: `smsStatus=${String(freshSmsStatus)}`,
+      templateId,
+      triggerSource,
     });
     console.log(
       `[sms-alerts] ${maskTail(row.esimTranNo)} threshold=${threshold} cycle=${cycle}: skipped (smsStatus=${freshSmsStatus})`
@@ -622,7 +639,7 @@ export async function evaluateAndDispatchForEsim(
   }
 
   const built = buildSmsMessage({
-    template: thresholdToTemplate(threshold),
+    template: templateId,
     lang,
     remainingBytes: evalRes.remainingBytes,
     remainingDays: evalRes.remainingDays,
@@ -631,6 +648,9 @@ export async function evaluateAndDispatchForEsim(
     isUnlimited: isUnlimitedPlan(row.dataType, row.tariffType),
     renewable,
   });
+
+  // Always mask the bearer short-link token in archived text & logs (last 4 chars only)
+  const archivedText = token ? built.text.replace(token, `…${token.slice(-4)}`) : built.text;
 
   if (!built.valid) {
     await recordNotificationOutcome({
@@ -641,6 +661,10 @@ export async function evaluateAndDispatchForEsim(
       outcome: 'error',
       lang,
       errorDetail: built.reason || 'GSM-7/length validation failed',
+      messageText: archivedText,
+      templateId,
+      septets: built.septets,
+      triggerSource,
     });
     console.error(
       `[sms-alerts] ${maskTail(row.esimTranNo)} threshold=${threshold} validation failed: ${built.reason}`
@@ -650,11 +674,10 @@ export async function evaluateAndDispatchForEsim(
 
   if (dryRun) {
     // In dry-run mode (or when USAGE_SMS_ENABLED !== 'true'), log masked preview and do NOT send!
-    const maskedPreview = token ? built.text.replace(token, `…${token.slice(-4)}`) : built.text;
     console.log(
-      `[sms-alerts][DRY-RUN] ${maskTail(row.esimTranNo)} threshold=${threshold} cycle=${cycle} lang=${lang} (${built.septets} septets): ${maskedPreview}`
+      `[sms-alerts][DRY-RUN] ${maskTail(row.esimTranNo)} threshold=${threshold} cycle=${cycle} lang=${lang} (${built.septets} septets): ${archivedText}`
     );
-    return { action: 'dry_run', threshold, lang, messagePreview: maskedPreview };
+    return { action: 'dry_run', threshold, lang, messagePreview: archivedText };
   }
 
   // Claim unique (esim_tran_no, threshold_key, usage_cycle) slot BEFORE calling provider
@@ -666,6 +689,10 @@ export async function evaluateAndDispatchForEsim(
     usageCycle: cycle,
     outcome: 'sent',
     lang,
+    messageText: archivedText,
+    templateId,
+    septets: built.septets,
+    triggerSource,
   });
   if (!claimed) {
     return { action: 'already_claimed', threshold, lang };
