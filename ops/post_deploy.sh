@@ -9,13 +9,14 @@ if [ -f "/root/sync_upstream.sh" ]; then
   /root/sync_upstream.sh
 fi
 
-# 2. Purge Nginx proxy cache if directory exists
+# 2. Purge Nginx proxy cache (both host data dir and container /tmp/puresim_cache)
 if [ -d "/data/coolify/proxy/cache/data" ]; then
   echo "[${TIMESTAMP}] Clearing Nginx proxy cache directory..."
   rm -rf /data/coolify/proxy/cache/data/*
 fi
+docker exec puresim-cache sh -c "rm -rf /tmp/puresim_cache/*" 2>/dev/null || true
 docker exec puresim-cache nginx -s reload 2>/dev/null || true
-echo "[${TIMESTAMP}] [OK] Nginx proxy reloaded successfully."
+echo "[${TIMESTAMP}] [OK] Nginx proxy cache purged and reloaded successfully."
 
 # 3. Retrieve Cloudflare credentials (from env, .env file, or Coolify application model)
 CF_TOKEN="${CF_API_TOKEN:-${CLOUDFLARE_API_TOKEN}}"

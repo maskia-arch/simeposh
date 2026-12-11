@@ -15,66 +15,85 @@ export * from '@/lib/destinations-shared';
 // In-memory cache for destination list
 let cachedDestinations: Destination[] | null = null;
 let cacheTime = 0;
+let inFlightDestinations: Promise<Destination[]> | null = null;
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 
 /**
  * Loads all active destinations from the database grouped by country_code.
+ * Cached in-memory with single-flight deduplication and stale fallback on DB error.
  */
 export async function getAllDestinations(): Promise<Destination[]> {
   const now = Date.now();
   if (cachedDestinations && now - cacheTime < CACHE_TTL) {
     return cachedDestinations;
   }
-
-  const { rows } = await query(
-    `SELECT country_code, country_name, flag_emoji, count(*) as count, min(sale_price_eur) as min_price,
-            COUNT(*) FILTER (WHERE tariff_type LIKE 'unlimited%' OR data_gb = 0) as unlimited_count
-     FROM tariffs
-     WHERE is_active = true AND country_code IS NOT NULL AND hidden_reason IS NULL
-     GROUP BY country_code, country_name, flag_emoji
-     ORDER BY country_name ASC`
-  );
-
-  const destMap = new Map<string, Destination>();
-
-  for (const r of rows) {
-    const code = String(r.country_code).toUpperCase().trim();
-    if (!code) continue;
-
-    const isRegion = isRegionCode(code);
-    const slug = countryCodeToSlug(code, r.country_name);
-    const count = parseInt(String(r.count), 10) || 0;
-    const minPrice = parseFloat(String(r.min_price)) || 0;
-    const hasUnlimited = (parseInt(String(r.unlimited_count), 10) || 0) > 0;
-
-    // Region name or canonical English name
-    const name = isRegion ? regionLabel(code, 'en') : (isoName(code, 'en') || r.country_name || code);
-
-    const existing = destMap.get(code);
-    if (existing) {
-      existing.count += count;
-      if (hasUnlimited) existing.hasUnlimited = true;
-      if (minPrice > 0 && (existing.minPrice === 0 || minPrice < existing.minPrice)) {
-        existing.minPrice = minPrice;
-      }
-    } else {
-      destMap.set(code, {
-        code,
-        name,
-        slug,
-        flag: r.flag_emoji || (isRegion ? '🌍' : null),
-        isRegion,
-        count,
-        minPrice,
-        hasUnlimited,
-      });
-    }
+  if (inFlightDestinations) {
+    return inFlightDestinations;
   }
 
-  const result = Array.from(destMap.values());
-  cachedDestinations = result;
-  cacheTime = now;
-  return result;
+  inFlightDestinations = (async () => {
+    try {
+      const { rows } = await query(
+        `SELECT country_code, country_name, flag_emoji, count(*) as count, min(sale_price_eur) as min_price,
+                COUNT(*) FILTER (WHERE tariff_type LIKE 'unlimited%' OR data_gb = 0) as unlimited_count
+         FROM tariffs
+         WHERE is_active = true AND country_code IS NOT NULL AND hidden_reason IS NULL
+         GROUP BY country_code, country_name, flag_emoji
+         ORDER BY country_name ASC`
+      );
+
+      const destMap = new Map<string, Destination>();
+
+      for (const r of rows) {
+        const code = String(r.country_code).toUpperCase().trim();
+        if (!code) continue;
+
+        const isRegion = isRegionCode(code);
+        const slug = countryCodeToSlug(code, r.country_name);
+        const count = parseInt(String(r.count), 10) || 0;
+        const minPrice = parseFloat(String(r.min_price)) || 0;
+        const hasUnlimited = (parseInt(String(r.unlimited_count), 10) || 0) > 0;
+
+        // Region name or canonical English name
+        const name = isRegion ? regionLabel(code, 'en') : (isoName(code, 'en') || r.country_name || code);
+
+        const existing = destMap.get(code);
+        if (existing) {
+          existing.count += count;
+          if (hasUnlimited) existing.hasUnlimited = true;
+          if (minPrice > 0 && (existing.minPrice === 0 || minPrice < existing.minPrice)) {
+            existing.minPrice = minPrice;
+          }
+        } else {
+          destMap.set(code, {
+            code,
+            name,
+            slug,
+            flag: r.flag_emoji || (isRegion ? '🌍' : null),
+            isRegion,
+            count,
+            minPrice,
+            hasUnlimited,
+          });
+        }
+      }
+
+      const result = Array.from(destMap.values());
+      if (result.length > 0) {
+        cachedDestinations = result;
+        cacheTime = Date.now();
+      }
+      return result.length > 0 ? result : (cachedDestinations ?? []);
+    } catch (err) {
+      console.error('[getAllDestinations] DB error, returning stale cache if available:', err);
+      if (cachedDestinations) return cachedDestinations;
+      throw err;
+    } finally {
+      inFlightDestinations = null;
+    }
+  })();
+
+  return inFlightDestinations;
 }
 
 /**

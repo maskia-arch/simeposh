@@ -27,6 +27,54 @@ interface BlogPageProps {
   searchParams?: Promise<{ tab?: string }>;
 }
 
+const BLOG_LIST_TTL_MS = 5 * 60 * 1000;
+const blogListCache = new Map<string, { data: any[]; timestamp: number }>();
+const blogListInFlight = new Map<string, Promise<any[]>>();
+
+async function getPublishedBlogPosts(categoryFilter: string): Promise<any[]> {
+  const now = Date.now();
+  const cached = blogListCache.get(categoryFilter);
+  if (cached && now - cached.timestamp < BLOG_LIST_TTL_MS) {
+    return cached.data;
+  }
+  const existing = blogListInFlight.get(categoryFilter);
+  if (existing) {
+    return existing;
+  }
+
+  const p = (async () => {
+    try {
+      const supabase = await createClient();
+      const { data: posts, error } = (await supabase
+        .from('posts')
+        .select('id, title, slug, excerpt, category, featured_image, published_at, created_at, post_translations(locale, title, slug, excerpt)')
+        .eq('is_published', true)
+        .eq('status', 'approved')
+        .eq('category', categoryFilter)
+        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
+        .order('published_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(50)) as any;
+
+      if (error) {
+        console.error('[BlogPage] Error fetching posts:', error.message);
+        return cached?.data ?? [];
+      }
+      const list = posts ?? [];
+      blogListCache.set(categoryFilter, { data: list, timestamp: Date.now() });
+      return list;
+    } catch (err) {
+      console.error('[BlogPage] Unexpected error fetching posts:', err);
+      return cached?.data ?? [];
+    } finally {
+      blogListInFlight.delete(categoryFilter);
+    }
+  })();
+
+  blogListInFlight.set(categoryFilter, p);
+  return p;
+}
+
 export default async function BlogPage({ searchParams }: BlogPageProps) {
   const params = await searchParams;
   const activeTab = params?.tab === 'news' ? 'news' : 'guides';
@@ -35,25 +83,8 @@ export default async function BlogPage({ searchParams }: BlogPageProps) {
   const locale = await getServerLocale();
   const t = getServerT(locale);
   const prefix = locale === 'de' ? '' : `/${locale}`;
-  const supabase = await createClient();
 
-  // Fetch published posts for the active category
-  const { data: posts, error } = (await supabase
-    .from('posts')
-    .select('id, title, slug, excerpt, category, featured_image, published_at, created_at, post_translations(locale, title, slug, excerpt)')
-    .eq('is_published', true)
-    .eq('status', 'approved')
-    .eq('category', categoryFilter)
-    .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
-    .order('published_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-    .limit(50)) as any;
-
-  if (error) {
-    console.error('[BlogPage] Error fetching posts:', error.message);
-  }
-
-  const rawPostList = posts ?? [];
+  const rawPostList = await getPublishedBlogPosts(categoryFilter);
   const postList = rawPostList.map((post: any) => {
     const translation = post.post_translations?.find((tr: any) => tr.locale === locale);
     return {

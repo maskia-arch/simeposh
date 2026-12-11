@@ -692,8 +692,21 @@ export async function middleware(request: NextRequest) {
     response.headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
     response.headers.set('CDN-Cache-Control', 'no-store');
     response.headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Accept-Encoding');
-  } else if (isNoStoreRoute || isHomepage || normalizedPath === '' || isProtected) {
-    // HTML with Session/Build-Bezug: /, /{lang}, /cart, /order, /dashboard
+  } else if (isNoStoreRoute || isProtected) {
+    // Private/transactional HTML: /cart, /checkout, /order, /s/*, /dashboard, /404
+    response.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
+    response.headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
+    response.headers.set('CDN-Cache-Control', 'no-store');
+    response.headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Accept-Encoding');
+  } else if ((isHomepage || normalizedPath === '') && !user && !refCode && !request.nextUrl.search && request.method === 'GET' && !isApiRequest && !pathname.includes('.')) {
+    // Public anonymous Homepage (/ and /{lang}): short 60s edge/CDN cache (purged on deploy by post_deploy.sh)
+    // Absorbs L7 HTTP floods at Cloudflare Edge + Nginx micro-cache while keeping RSC/session/ref requests uncached.
+    response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=60');
+    response.headers.set('Cloudflare-CDN-Cache-Control', 'max-age=60');
+    response.headers.set('CDN-Cache-Control', 'max-age=60');
+    response.headers.set('Vary', 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Accept-Encoding');
+  } else if (isHomepage || normalizedPath === '') {
+    // Authenticated, affiliate (?ref=), or query-bearing homepage requests stay private
     response.headers.set('Cache-Control', 'private, no-cache, no-store, max-age=0, must-revalidate');
     response.headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
     response.headers.set('CDN-Cache-Control', 'no-store');
