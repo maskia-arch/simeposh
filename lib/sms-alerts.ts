@@ -134,16 +134,22 @@ export function formatSmsDate(dateInput: Date | string, lang: SmsLang): string {
 
 /**
  * Format remaining bytes for SMS using binary 1 GB = 1024 MB:
- * - < 1 GB: whole MB (e.g. "450 MB")
+ * - <= 0: empty string (callers render depleted copy instead of "0 MB")
+ * - > 0 and < 1 MB: "unter 1 MB" (DE) / "< 1 MB" (EN)
+ * - < 1 GB: whole MB >= 1 (e.g. "450 MB")
  * - >= 1 GB: 1 decimal ("2,3 GB" in DE, "2.3 GB" in EN)
  */
 export function formatSmsRemaining(remainingBytes: number, lang: SmsLang): string {
   const safeBytes = Math.max(0, remainingBytes);
+  if (safeBytes <= 0) return '';
   const BYTES_PER_MB = 1024 * 1024;
   const BYTES_PER_GB = 1024 * 1024 * 1024;
 
+  if (safeBytes < BYTES_PER_MB) {
+    return lang === 'de' ? 'unter 1 MB' : '< 1 MB';
+  }
   if (safeBytes < BYTES_PER_GB) {
-    const mb = Math.round(safeBytes / BYTES_PER_MB);
+    const mb = Math.max(1, Math.round(safeBytes / BYTES_PER_MB));
     return `${mb} MB`;
   }
   const gb = (safeBytes / BYTES_PER_GB).toFixed(1);
@@ -183,7 +189,10 @@ export function buildSmsMessage(params: BuildSmsParams): {
 } {
   const { template, lang, expiresAt, token, isUnlimited, renewable } = params;
   const datum = formatSmsDate(expiresAt, lang);
-  const showRest = !isUnlimited && params.remainingBytes !== null && params.remainingBytes !== undefined;
+  const hasRemaining = !isUnlimited && params.remainingBytes !== null && params.remainingBytes !== undefined;
+  const isDepleted = hasRemaining && params.remainingBytes! <= 0;
+  const showRest = hasRemaining && params.remainingBytes! > 0;
+  const isSub1Mb = showRest && params.remainingBytes! < 1024 * 1024;
   const rest = showRest ? formatSmsRemaining(params.remainingBytes!, lang) : '';
   const tage = Math.max(1, Math.round(params.remainingDays ?? 1));
   const shortLink = token ? `puresim.net/t/${token}` : 'puresim.net/topup';
@@ -193,7 +202,13 @@ export function buildSmsMessage(params: BuildSmsParams): {
 
   let text = '';
   if (lang === 'de') {
-    const restPart = showRest ? `, noch ca. ${rest}` : '';
+    const restPart = showRest
+      ? isSub1Mb
+        ? ', noch unter 1 MB'
+        : `, noch ca. ${rest}`
+      : isDepleted
+        ? ' (Daten aufgebraucht)'
+        : '';
     switch (template) {
       case 'A':
         text = `PureSim: Ca. 75 % deines Datenvolumens verbraucht${restPart}. ${
@@ -201,9 +216,13 @@ export function buildSmsMessage(params: BuildSmsParams): {
         }`;
         break;
       case 'B':
-        text = `PureSim: Dein Datenvolumen ist fast leer (ca. 95 %)${restPart}. ${
-          renewable ? `Jetzt aufladen bis ${datum}: ${shortLink}` : nonRenewDe
-        }`;
+        text = isDepleted
+          ? `PureSim: Dein Datenvolumen ist aufgebraucht. ${
+              renewable ? `Jetzt aufladen bis ${datum}: ${shortLink}` : nonRenewDe
+            }`
+          : `PureSim: Dein Datenvolumen ist fast leer (ca. 95 %)${restPart}. ${
+              renewable ? `Jetzt aufladen bis ${datum}: ${shortLink}` : nonRenewDe
+            }`;
         break;
       case 'C': {
         const dayPhrase = tage === 1 ? 'in 1 Tag' : `in ${tage} Tagen`;
@@ -224,7 +243,13 @@ export function buildSmsMessage(params: BuildSmsParams): {
         break;
     }
   } else {
-    const restPart = showRest ? `, about ${rest} left` : '';
+    const restPart = showRest
+      ? isSub1Mb
+        ? ', < 1 MB left'
+        : `, about ${rest} left`
+      : isDepleted
+        ? ' (data used up)'
+        : '';
     switch (template) {
       case 'A':
         text = `PureSim: About 75% of your data used${restPart}. ${
@@ -232,9 +257,13 @@ export function buildSmsMessage(params: BuildSmsParams): {
         }`;
         break;
       case 'B':
-        text = `PureSim: Your data is almost used up (about 95%)${restPart}. ${
-          renewable ? `Top up now by ${datum}: ${shortLink}` : nonRenewEn
-        }`;
+        text = isDepleted
+          ? `PureSim: Your data is used up. ${
+              renewable ? `Top up now by ${datum}: ${shortLink}` : nonRenewEn
+            }`
+          : `PureSim: Your data is almost used up (about 95%)${restPart}. ${
+              renewable ? `Top up now by ${datum}: ${shortLink}` : nonRenewEn
+            }`;
         break;
       case 'C': {
         const dayPhrase = tage === 1 ? 'in 1 day' : `in ${tage} days`;
@@ -383,7 +412,7 @@ export function evaluateThresholds(input: ThresholdEvalInput): ThresholdEvalResu
         if (volumePct >= 75) triggered.push('vol_75');
       }
     }
-  } else if (input.totalVolumeBytes !== null && input.dataUsedBytes !== null) {
+  } else if (!isUnlimited && input.totalVolumeBytes !== null && input.totalVolumeBytes > 0 && input.dataUsedBytes !== null) {
     remainingBytes = Math.max(0, input.totalVolumeBytes - input.dataUsedBytes);
   }
 
@@ -628,6 +657,31 @@ export async function evaluateAndDispatchForEsim(
     (row.supportTopUpType === 2 || row.supportTopUpType === 3) &&
     row.topupCount < 9;
 
+  // For time-based alerts on volume plans, refresh live usage if cached data is > 15 min old
+  // so remaining MB/GB in the SMS is always fresh and never stale.
+  const isUnlimited = isUnlimitedPlan(row.dataType, row.tariffType);
+  let effectiveRemainingBytes = evalRes.remainingBytes;
+  if ((threshold === 'time_90' || threshold === 'time_99') && !isUnlimited && opts.checkVolume === false) {
+    const cachedMs = row.usageCachedAt ? new Date(row.usageCachedAt).getTime() : 0;
+    const isCacheStale = !cachedMs || Number.isNaN(cachedMs) || now.getTime() - cachedMs > 15 * 60 * 1000;
+    if (isCacheStale) {
+      try {
+        const uRes = await queryEsimUsageBatch([row.esimTranNo]);
+        if (uRes.success && uRes.items[0]) {
+          await saveUsageItemToCache(uRes.items[0]);
+          const item = uRes.items[0];
+          const tot = item.totalData ?? row.totalVolumeBytes;
+          const used = item.dataUsage ?? row.dataUsedBytes;
+          if (tot !== null && tot > 0 && used !== null) {
+            effectiveRemainingBytes = Math.max(0, tot - used);
+          }
+        }
+      } catch {
+        // Keep previously evaluated remainingBytes on transient provider error
+      }
+    }
+  }
+
   let token: string | null = null;
   if (renewable) {
     const tok = await ensureUsageTokenForOrder({
@@ -641,11 +695,11 @@ export async function evaluateAndDispatchForEsim(
   const built = buildSmsMessage({
     template: templateId,
     lang,
-    remainingBytes: evalRes.remainingBytes,
+    remainingBytes: effectiveRemainingBytes,
     remainingDays: evalRes.remainingDays,
     expiresAt: row.expiredTime || now,
     token,
-    isUnlimited: isUnlimitedPlan(row.dataType, row.tariffType),
+    isUnlimited,
     renewable,
   });
 
