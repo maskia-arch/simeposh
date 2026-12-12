@@ -137,7 +137,7 @@ export async function applyOrderCompletionCashback(
        FROM public.orders o
        LEFT JOIN public.tariffs t ON t.id = o.tariff_id
        WHERE o.id = $1
-       FOR UPDATE`,
+       FOR UPDATE OF o`,
       [orderId]
     );
     const o = ordRes.rows[0];
