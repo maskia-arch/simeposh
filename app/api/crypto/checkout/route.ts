@@ -34,6 +34,17 @@ import {
   type CashOrderLineInput,
 } from '@/lib/esim-cash';
 import { getEffectiveAccountStatus, getAccountLockMessage } from '@/lib/auth/accountStatus';
+import {
+  getTrustedClientIp,
+  getIpSubnet,
+  enforceRateLimits,
+  isHoneypotTripped,
+  verifyTurnstileToken,
+  countActivePendingSessionsForEmail,
+  getEmailDomain,
+  isMajorEmailProvider,
+  hashBucketKey,
+} from '@/lib/security/antiAbuse';
 
 export const runtime = 'nodejs';
 
@@ -54,8 +65,10 @@ interface ReqItem { tariffId: string; quantity: number; days?: number; topUpIcci
 
 export async function POST(request: Request) {
   try {
+    const clientIp = getTrustedClientIp(request);
+    const ipSubnet = getIpSubnet(clientIp);
     const body = await request.json();
-    const { email, coin, items, referredBy, termsAccepted, expectedTotalCents } = body as {
+    const { email, coin, items, referredBy, termsAccepted, expectedTotalCents, turnstileToken } = body as {
       email?:         string;
       coin?:          string;
       items?:         ReqItem[];
@@ -66,16 +79,30 @@ export async function POST(request: Request) {
       customerLocale?: string;
       locale?: string;
       newsletterConsent?: boolean;
+      turnstileToken?: string;
+      website?: string;
+      company_url?: string;
     };
 
-    // 1. Strict Email Validation (checked before any DB/order creation or payment calls)
+    // 0a. Honeypot trap (bots auto-filling hidden fields)
+    if (isHoneypotTripped(body)) {
+      return NextResponse.json({ error: 'INVALID_REQUEST' }, { status: 400 });
+    }
+
+    // 0b. Strict Email Validation (includes RFC 2606 / synthetic domain blocking)
     const emailValidation = validateEmail(email);
     if (!emailValidation.isValid) {
-      return NextResponse.json({ error: 'INVALID_EMAIL', field: 'email' }, { status: 422 });
+      return NextResponse.json(
+        {
+          error: emailValidation.errorKey === 'blocked_domain' ? 'INVALID_EMAIL_DOMAIN' : 'INVALID_EMAIL',
+          field: 'email',
+        },
+        { status: 422 }
+      );
     }
     const normalizedEmail = emailValidation.normalized;
 
-    // 2. Strict Terms & Privacy Acceptance (checked before any DB/order creation or payment calls)
+    // 0c. Strict Terms & Privacy Acceptance (checked before any DB/order creation or payment calls)
     if (termsAccepted !== true) {
       return NextResponse.json({ error: 'TERMS_NOT_ACCEPTED', field: 'terms' }, { status: 422 });
     }
@@ -85,6 +112,60 @@ export async function POST(request: Request) {
     }
     if (items.length > 50) {
       return NextResponse.json({ error: 'Too many cart items (max 50)' }, { status: 400 });
+    }
+
+    // 0d. Cloudflare Turnstile verification (enforced strictly when TURNSTILE_SECRET_KEY is configured)
+    if (coin !== 'ESIM_CASH') {
+      const captchaRes = await verifyTurnstileToken(
+        turnstileToken || (body as any)['cf-turnstile-response'] || request.headers.get('x-turnstile-token'),
+        clientIp
+      );
+      if (!captchaRes.ok) {
+        return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });
+      }
+    }
+
+    // 0e. Atomic PostgreSQL anti-flood rate limiting (IP + /24 subnet + email + custom domain burst)
+    const emailDomain = getEmailDomain(normalizedEmail);
+    const rateChecks: Array<{ key: string; max: number; windowSeconds: number; blockSeconds?: number; label?: string }> = [
+      { key: `checkout:ip10m:${clientIp}`, max: 8, windowSeconds: 600, blockSeconds: 900, label: 'checkout_ip_10m' },
+      { key: `checkout:ip1h:${clientIp}`, max: 25, windowSeconds: 3600, blockSeconds: 1800, label: 'checkout_ip_1h' },
+      { key: `checkout:subnet10m:${ipSubnet}`, max: 20, windowSeconds: 600, blockSeconds: 900, label: 'checkout_subnet_10m' },
+    ];
+    if (coin !== 'ESIM_CASH') {
+      rateChecks.push(
+        { key: hashBucketKey('checkout:email1h', normalizedEmail), max: 6, windowSeconds: 3600, blockSeconds: 1800, label: 'checkout_email_1h' }
+      );
+      if (emailDomain && !isMajorEmailProvider(emailDomain)) {
+        rateChecks.push(
+          { key: hashBucketKey('checkout:domain1h', emailDomain), max: 12, windowSeconds: 3600, blockSeconds: 1800, label: 'checkout_custom_domain_1h' }
+        );
+      }
+      // Global unpaid guest checkout burst circuit breaker against distributed cloud-IP attacks
+      rateChecks.push(
+        { key: 'checkout:global10m', max: 60, windowSeconds: 600, blockSeconds: 60, label: 'checkout_global_10m' }
+      );
+    }
+    const rl = await enforceRateLimits(rateChecks);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'Zu viele Bestellversuche. Bitte warte kurz und versuche es erneut.', code: 'RATE_LIMITED', retryAfter: rl.retryAfterSeconds },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+      );
+    }
+
+    // 0f. Cap simultaneous open unpaid crypto sessions per email (prevents pool exhaustion!)
+    if (coin !== 'ESIM_CASH') {
+      const pendingCount = await countActivePendingSessionsForEmail(normalizedEmail);
+      if (pendingCount >= 4) {
+        return NextResponse.json(
+          {
+            error: 'Du hast bereits mehrere offene Zahlungen. Bitte schließe eine offene Bestellung ab oder storniere sie zuerst.',
+            code: 'TOO_MANY_PENDING_ORDERS',
+          },
+          { status: 429 }
+        );
+      }
     }
 
     const termsAcceptedAt = new Date().toISOString();
@@ -114,6 +195,16 @@ export async function POST(request: Request) {
     }
     const lines = Array.from(merged.values());
     if (lines.length === 0) return NextResponse.json({ error: 'No valid items' }, { status: 400 });
+
+    // Prevent single-request order-row amplification (e.g. 50 x 99 = 4,950 fake rows)
+    const totalRequestedUnits = lines.reduce((sum, l) => sum + l.quantity, 0);
+    const maxUnitsPerOrder = coin === 'ESIM_CASH' ? 25 : 15;
+    if (totalRequestedUnits > maxUnitsPerOrder) {
+      return NextResponse.json(
+        { error: `Maximal ${maxUnitsPerOrder} eSIMs pro Bestellung erlaubt.`, code: 'MAX_QUANTITY_EXCEEDED' },
+        { status: 400 }
+      );
+    }
 
     const service = createServiceClient();
 
@@ -621,22 +712,32 @@ export async function POST(request: Request) {
           console.error('[checkout] user update failed:', dbErr);
         });
 
-      // Send checkout email notification asynchronously (non-blocking)
-      const checkoutLink = `${process.env.NEXT_PUBLIC_APP_URL || 'https://puresim.net'}/checkout/crypto/${session.id}`;
-      const invoiceId = `INV-${session.id.split('-')[0].toUpperCase()}`;
-      sendCheckoutNotificationEmail({
-        to: normalizedEmail,
-        invoiceId,
-        coin: session.coin.toUpperCase(),
-        cryptoAmount: session.cryptoAmount,
-        amountEur: session.amountEur,
-        expiresAt: session.expiresAt,
-        checkoutLink,
-        locale: customerLocale,
-        durationMins: session.checkoutDurationMins || 30,
-      }).catch((mailErr: any) => {
-        console.error('[checkout] failed to send checkout email:', mailErr);
-      });
+      // Send checkout email notification only within strict per-email/IP/global email budgets
+      // (customer is redirected straight to /checkout/crypto/{sessionId} regardless).
+      const emailBudget = await enforceRateLimits([
+        { key: hashBucketKey('checkout_mail:email1h', normalizedEmail), max: 3, windowSeconds: 3600, label: 'checkout_mail_email_1h' },
+        { key: `checkout_mail:ip1h:${clientIp}`, max: 5, windowSeconds: 3600, label: 'checkout_mail_ip_1h' },
+        { key: 'checkout_mail:global1h', max: 12, windowSeconds: 3600, label: 'checkout_mail_global_1h' },
+      ]);
+      if (emailBudget.allowed) {
+        const checkoutLink = `${process.env.NEXT_PUBLIC_APP_URL || 'https://puresim.net'}/checkout/crypto/${session.id}`;
+        const invoiceId = `INV-${session.id.split('-')[0].toUpperCase()}`;
+        sendCheckoutNotificationEmail({
+          to: normalizedEmail,
+          invoiceId,
+          coin: session.coin.toUpperCase(),
+          cryptoAmount: session.cryptoAmount,
+          amountEur: session.amountEur,
+          expiresAt: session.expiresAt,
+          checkoutLink,
+          locale: customerLocale,
+          durationMins: session.checkoutDurationMins || 30,
+        }).catch((mailErr: any) => {
+          console.error('[checkout] failed to send checkout email:', mailErr);
+        });
+      } else {
+        console.warn(`[checkout] Skipped krypto_checkout email for ${normalizedEmail} (${emailBudget.deniedLabel}); session ${session.id} remains accessible via redirect.`);
+      }
 
       const response = NextResponse.json({ sessionId: session.id, ref });
       try {

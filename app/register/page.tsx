@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/lib/i18n';
 import type { TranslationKeys } from '@/lib/i18n';
 import { MailIcon, NetworkIcon, EyeIcon, EyeOffIcon, ShieldIcon } from '@/components/Icons';
+import { TurnstileWidget } from '@/components/TurnstileWidget';
 
 interface PasswordRule {
   id:    string;
@@ -41,6 +42,8 @@ export default function RegisterPage() {
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const [success,  setSuccess]  = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   const rules    = useMemo(() => PASSWORD_RULES.map((r) => ({ ...r, passed: r.test(password) })), [password]);
   const score    = useMemo(() => getStrength(password), [password]);
@@ -56,7 +59,13 @@ export default function RegisterPage() {
     const { error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
-      options: { emailRedirectTo: `${location.origin}/auth/callback` },
+      options: {
+        emailRedirectTo: `${location.origin}/auth/callback`,
+        data: {
+          turnstileToken: turnstileToken || undefined,
+          website: honeypot || undefined,
+        },
+      },
     });
 
     if (error) {
@@ -187,6 +196,23 @@ export default function RegisterPage() {
               {error}
             </div>
           )}
+
+          <input
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+            className="hidden"
+          />
+
+          <TurnstileWidget
+            action="register"
+            onVerify={setTurnstileToken}
+            className="flex justify-center"
+          />
 
           <button
             type="submit"

@@ -7,6 +7,7 @@
  *   4. Saves the derived address, exact crypto amount, and expiration
  */
 import { createServiceClient } from '@/lib/supabase/server';
+import { query } from '@/lib/db';
 import { getCoin, type CoinConfig } from '@/lib/crypto/coins';
 import { getCoinEurRate } from '@/lib/crypto/rates';
 import { queueAddressSync } from '@/lib/crypto/syncQueue';
@@ -183,15 +184,35 @@ export async function createCryptoSession(opts: {
     if (poolRow?.value) {
       const pool = JSON.parse(poolRow.value) as { next_index: number; addresses: Array<{ address: string; index: number }> };
       if (pool && Array.isArray(pool.addresses) && pool.addresses.length > 0) {
-        // Query active addresses currently in use by active sessions
-        const { data: activeSessions } = await db
-          .from('crypto_sessions')
-          .select('wallet_address')
-          .eq('coin', coin.code)
-          .in('status', ['pending', 'detected', 'partially_paid'])
-          .gt('expires_at', new Date().toISOString());
-
-        const activeAddresses = new Set((activeSessions || []).map((s: any) => s.wallet_address).filter(Boolean));
+        // Query addresses currently in use OR within cooldown window after expiry/payment
+        // so an attacker's expired session can never overlap with a real customer's new payment!
+        const expiryCooldownIso = new Date(Date.now() - 35 * 60 * 1000).toISOString();
+        const paidCooldownIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        let activeAddresses = new Set<string>();
+        try {
+          const activeRes = await query<{ wallet_address: string }>(
+            `SELECT DISTINCT wallet_address
+             FROM public.crypto_sessions
+             WHERE coin = $1
+               AND wallet_address IS NOT NULL
+               AND wallet_address <> 'TBD'
+               AND (
+                 (status IN ('pending', 'detected', 'partially_paid') AND expires_at > $2)
+                 OR (status = 'expired' AND expires_at > $2)
+                 OR (status = 'paid' AND paid_at > $3)
+               )`,
+            [coin.code, expiryCooldownIso, paidCooldownIso]
+          );
+          activeAddresses = new Set(activeRes.rows.map((r) => r.wallet_address).filter(Boolean));
+        } catch {
+          const { data: activeSessions } = await db
+            .from('crypto_sessions')
+            .select('wallet_address')
+            .eq('coin', coin.code)
+            .in('status', ['pending', 'detected', 'partially_paid'])
+            .gt('expires_at', expiryCooldownIso);
+          activeAddresses = new Set((activeSessions || []).map((s: any) => s.wallet_address).filter(Boolean));
+        }
         const isErc20 = coinCode === 'USDC' || coinCode === 'USDT';
         let entry: { address: string; index: number };
 

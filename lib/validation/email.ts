@@ -15,7 +15,58 @@
 export interface EmailValidationResult {
   isValid: boolean;
   normalized: string;
-  errorKey?: 'empty' | 'invalid';
+  errorKey?: 'empty' | 'invalid' | 'blocked_domain';
+}
+
+/**
+ * RFC 2606 / RFC 6761 reserved, non-deliverable, and synthetic test domains.
+ * Blocks fake-order / spam floods using non-existent mail domains without
+ * blocking real privacy email providers (e.g. proton.me, tuta.com, etc.).
+ */
+const BLOCKED_EXACT_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'example.edu',
+  'example.de',
+  'example.co',
+  'example.io',
+  'example.info',
+  'test.com',
+  'test.org',
+  'test.net',
+  'test.de',
+  'invalid.com',
+  'invalid.org',
+  'invalid.net',
+  'localhost',
+  'localhost.localdomain',
+  'domain.com',
+  'email.com',
+  'fake.com',
+  'b.c',
+]);
+
+const BLOCKED_TLD_SUFFIXES = [
+  '.example',
+  '.test',
+  '.invalid',
+  '.localhost',
+  '.local',
+  '.internal',
+  '.onion',
+];
+
+export function isBlockedEmailDomain(emailOrDomain: string): boolean {
+  const raw = String(emailOrDomain || '').trim().toLowerCase();
+  const domain = raw.includes('@') ? raw.split('@').pop() || '' : raw;
+  if (!domain) return true;
+  if (BLOCKED_EXACT_DOMAINS.has(domain)) return true;
+  if (domain.startsWith('example.') || domain.includes('.example.')) return true;
+  for (const suffix of BLOCKED_TLD_SUFFIXES) {
+    if (domain.endsWith(suffix)) return true;
+  }
+  return false;
 }
 
 export function validateEmail(rawEmail: unknown): EmailValidationResult {
@@ -65,9 +116,16 @@ export function validateEmail(rawEmail: unknown): EmailValidationResult {
     return { isValid: false, normalized, errorKey: 'invalid' };
   }
 
+  const lower = normalized.toLowerCase();
+
+  // Reject RFC 2606 / RFC 6761 reserved & synthetic test domains
+  if (isBlockedEmailDomain(lower)) {
+    return { isValid: false, normalized: lower, errorKey: 'blocked_domain' };
+  }
+
   return {
     isValid: true,
-    normalized: normalized.toLowerCase(),
+    normalized: lower,
   };
 }
 

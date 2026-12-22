@@ -68,8 +68,9 @@ function fromAddress(): string {
 }
 
 import { createServiceClient } from '@/lib/supabase/server';
-import { getEmailQuotaStatus } from './quota';
+import { getEmailQuotaStatus, canSendEmailCategory, TRANSACTIONAL_BUFFER } from './quota';
 import { enqueueEmail } from './queue';
+import { isBlockedEmailDomain } from '@/lib/validation/email';
 
 export async function sendMailDirect(mailOptions: {
   to: string;
@@ -83,6 +84,12 @@ export async function sendMailDirect(mailOptions: {
 
   if (!cleanTo || !cleanTo.includes('@')) {
     console.error('[mailer] Cannot send email: invalid or empty recipient address:', mailOptions.to);
+    return;
+  }
+
+  // Final belt-and-suspenders block for RFC 2606 / synthetic test domains
+  if (isBlockedEmailDomain(cleanTo)) {
+    console.warn(`[mailer] Blocked outbound email to reserved/synthetic domain: ${cleanTo} (${mailOptions.emailType || 'custom'})`);
     return;
   }
 
@@ -236,6 +243,13 @@ async function sendMailThroughTransporter(mailOptions: {
   }
 
   const emailType = mailOptions.emailType || 'custom';
+
+  // Hard block reserved/synthetic test domains BEFORE quota check or queueing
+  if (isBlockedEmailDomain(cleanTo)) {
+    console.warn(`[mailer] Skipped outbound email & queueing for reserved domain: ${cleanTo} (${emailType})`);
+    return;
+  }
+
   const isTransactional = [
     'esim_lieferung',
     'verspaetet_lieferung',
@@ -243,15 +257,42 @@ async function sendMailThroughTransporter(mailOptions: {
     'underpayment_warnung',
     'ticket_created',
     'ticket_reply',
+    'passwort_geandert',
+    'admin_ticket_alert',
   ].includes(emailType);
   const priority = isTransactional ? 1 : 2;
 
-  // 1. Quota Check against 200/day and 3000/month
+  // Ephemeral checkout links expire after ~30 minutes: never backlog them in email_queue!
+  const isEphemeralCheckoutEmail = emailType === 'krypto_checkout';
+
+  // 1a. Per-category burst/daily cap for non-transactional emails (protects quota against distributed spam)
+  if (!isTransactional) {
+    try {
+      const catCheck = await canSendEmailCategory(emailType);
+      if (!catCheck.allowed) {
+        console.warn(`[mailer] Non-transactional category cap hit (${catCheck.reason}) for ${cleanTo}. Skipping send${isEphemeralCheckoutEmail ? ' (not queued)' : ''}.`);
+        return;
+      }
+    } catch (catErr: any) {
+      console.warn('[mailer] Category quota check error:', catErr?.message || catErr);
+    }
+  }
+
+  // 1b. Quota Check against 200/day and 3000/month (reserving TRANSACTIONAL_BUFFER strictly for Priority 1)
   try {
     const quota = await getEmailQuotaStatus();
     const canSend = isTransactional ? quota.canSendTransactional : quota.canSendMarketing;
 
     if (!canSend) {
+      if (isEphemeralCheckoutEmail) {
+        console.warn(`[mailer] Quota buffer active (${quota.dailySent}/200, buffer ${TRANSACTIONAL_BUFFER}). Dropping ephemeral krypto_checkout email for ${cleanTo}.`);
+        return;
+      }
+      // Do NOT flood email_queue with thousands of non-transactional spam messages either!
+      if (!isTransactional && (emailType === 'support_ticket_erstellt' || emailType === 'email_verifizierung' || emailType === 'custom')) {
+        console.warn(`[mailer] Quota buffer active (${quota.dailySent}/200). Skipping queueing of non-transactional ${emailType} email for ${cleanTo} to keep queue clean for paying customers.`);
+        return;
+      }
       console.warn(
         `[mailer] Quota reached or reserved (daily: ${quota.dailySent}/200, monthly: ${quota.monthlySent}/3000). Enqueueing email for ${cleanTo} (${emailType}) with Priority ${priority} for 03:00 reset.`
       );
@@ -461,7 +502,7 @@ export async function sendFeedbackInviteEmail(data: FeedbackInviteData): Promise
   });
 }
 
-export async function sendGenericEmail(opts: { to: string; subject: string; html: string; text?: string }): Promise<void> {
+export async function sendGenericEmail(opts: { to: string; subject: string; html: string; text?: string; emailType?: string; metadata?: any }): Promise<void> {
   await sendMailThroughTransporter(opts);
 }
 

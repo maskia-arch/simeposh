@@ -2,7 +2,61 @@ import { query } from '@/lib/db';
 
 export const MAX_DAILY_EMAILS = 200;
 export const MAX_MONTHLY_EMAILS = 3000;
-export const TRANSACTIONAL_BUFFER = 10; // Reserve for critical eSIM delivery & top-ups
+export const TRANSACTIONAL_BUFFER = 40; // Reserve at least 40/day strictly for paid eSIM deliveries, top-ups & support replies
+
+/**
+ * Per-category daily ceilings for non-transactional emails so no single
+ * spam vector (checkout links, tickets, registrations) can starve real buyers.
+ */
+export const NON_TRANSACTIONAL_DAILY_CAPS: Record<string, number> = {
+  krypto_checkout: 30,
+  support_ticket_erstellt: 25,
+  email_verifizierung: 40,
+  custom: 40,
+  feedback_einladung: 20,
+};
+
+export const NON_TRANSACTIONAL_HOURLY_CAPS: Record<string, number> = {
+  krypto_checkout: 12,
+  support_ticket_erstellt: 10,
+  email_verifizierung: 15,
+  custom: 15,
+};
+
+export async function canSendEmailCategory(emailType: string, now: Date = new Date()): Promise<{
+  allowed: boolean;
+  reason?: string;
+  dailyCount?: number;
+  hourlyCount?: number;
+}> {
+  const dailyCap = NON_TRANSACTIONAL_DAILY_CAPS[emailType];
+  const hourlyCap = NON_TRANSACTIONAL_HOURLY_CAPS[emailType];
+  if (!dailyCap && !hourlyCap) return { allowed: true };
+
+  const { lastReset } = get0300ResetWindow(now);
+  const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+
+  const { rows } = await query<{ daily_cnt: string; hourly_cnt: string }>(
+    `SELECT
+       count(*) FILTER (WHERE sent_at >= $2) AS daily_cnt,
+       count(*) FILTER (WHERE sent_at >= $3) AS hourly_cnt
+     FROM public.sent_emails
+     WHERE email_type = $1
+       AND status = 'sent'`,
+    [emailType, lastReset.toISOString(), oneHourAgo.toISOString()]
+  );
+
+  const dailyCount = parseInt(rows[0]?.daily_cnt || '0', 10);
+  const hourlyCount = parseInt(rows[0]?.hourly_cnt || '0', 10);
+
+  if (hourlyCap && hourlyCount >= hourlyCap) {
+    return { allowed: false, reason: `hourly_cap_${emailType}_${hourlyCap}`, dailyCount, hourlyCount };
+  }
+  if (dailyCap && dailyCount >= dailyCap) {
+    return { allowed: false, reason: `daily_cap_${emailType}_${dailyCap}`, dailyCount, hourlyCount };
+  }
+  return { allowed: true, dailyCount, hourlyCount };
+}
 
 export interface QuotaStatus {
   dailySent: number;

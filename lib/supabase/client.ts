@@ -325,10 +325,12 @@ class BrowserAuthClient {
   async signUp({ email, password, options }: any) {
     try {
       const fullName = options?.data?.full_name || '';
+      const turnstileToken = options?.data?.turnstileToken || undefined;
+      const website = options?.data?.website || undefined;
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, fullName }),
+        body: JSON.stringify({ email, password, fullName, turnstileToken, website }),
       });
       const body = await res.json();
       if (!res.ok) {

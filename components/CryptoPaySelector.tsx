@@ -9,6 +9,7 @@ import { useCart } from '@/components/CartProvider';
 import { formatCurrencyEuro } from '@/lib/currency';
 import { formatDaysWithUnit } from '@/lib/i18n/plural';
 import { formatFullCheckoutTariffName, formatLocalizedTariffName, displayCountryName } from '@/lib/tariff-display';
+import { TurnstileWidget } from '@/components/TurnstileWidget';
 
 interface CoinOption {
   code: string; name: string; surchargePct: number; surchargeFixedEur: number; confirmations: number; minOrderEur?: number;
@@ -91,6 +92,8 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
   const [acceptedNewsletter, setAcceptedNewsletter] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
   const [activeTab, setActiveTab]        = useState<'crypto' | 'cash'>('crypto');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [honeypot, setHoneypot]           = useState('');
   const submittingRef = useRef(false);
   const userChoseMethodRef = useRef(false);
 
@@ -350,6 +353,8 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
           termsVersion: '2026-06',
           newsletterConsent: acceptedNewsletter,
           locale,
+          turnstileToken: turnstileToken || undefined,
+          website: honeypot || undefined,
         }),
       });
       const data = await res.json();
@@ -687,6 +692,25 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
           <p className="rounded-lg bg-red-50 border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600">
             {error}
           </p>
+        )}
+
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          value={honeypot}
+          onChange={(e) => setHoneypot(e.target.value)}
+          className="hidden"
+        />
+
+        {!isCashSelected && (
+          <TurnstileWidget
+            action="checkout"
+            onVerify={setTurnstileToken}
+            className="flex justify-center"
+          />
         )}
 
         <button

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { query } from '@/lib/db';
 import { sendGenericEmail } from '@/lib/email/mailer';
 import { getPublicBaseUrl } from '@/lib/url';
+import { isBlockedEmailDomain } from '@/lib/validation/email';
 
 export async function sendVerificationEmailForUser(
   userId: string,
@@ -9,6 +10,11 @@ export async function sendVerificationEmailForUser(
   req?: Request,
   locale: string = 'de'
 ) {
+  if (isBlockedEmailDomain(email)) {
+    console.warn(`[verification] Skipped verification email for blocked domain: ${email}`);
+    return { token: '', verificationLink: '' };
+  }
+
   // Generate secure 32-byte verification token
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours expiry
@@ -30,6 +36,7 @@ export async function sendVerificationEmailForUser(
 
   await sendGenericEmail({
     to: email,
+    emailType: 'email_verifizierung',
     subject: isEn ? '🔑 Confirm your PureSim Email Account' : '🔑 Bestätige dein PureSim E-Mail-Konto',
     html: `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">

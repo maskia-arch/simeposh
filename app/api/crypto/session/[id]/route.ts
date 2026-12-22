@@ -756,14 +756,14 @@ export async function syncSessionWithGateway(id: string, db: any): Promise<any> 
       const createdAfter = currentSession.created_at ? new Date(currentSession.created_at) : undefined;
 
       if (address && address !== 'TBD') {
-        // Fetch transaction hashes claimed by OTHER paid sessions on the same address
+        // Fetch transaction hashes claimed by OTHER paid/detected/review sessions on the same address
         let claimedTxHashes = new Set<string>();
         try {
           const { data: paidOnAddr } = await db
             .from('crypto_sessions')
             .select('tx_hash')
             .eq('wallet_address', address)
-            .eq('status', 'paid')
+            .in('status', ['paid', 'detected', 'review'])
             .neq('id', id)
             .not('tx_hash', 'is', null);
 
@@ -808,21 +808,24 @@ export async function syncSessionWithGateway(id: string, db: any): Promise<any> 
   }
 
   // ── GLOBAL TX_HASH COLLISION & RE-USE GUARD ──
-  // If a transaction hash is present, ensure it has NOT been claimed by ANY other paid crypto session!
+  // If a transaction hash is present, ensure it has NOT been claimed by ANY other paid/detected/review crypto session!
   if (txHash && typeof txHash === 'string' && txHash.trim() && !txHash.endsWith('_check')) {
     try {
       const { data: duplicateClaims } = await db
         .from('crypto_sessions')
         .select('id, customer_email, wallet_address, status')
         .eq('tx_hash', txHash.trim())
-        .eq('status', 'paid')
+        .in('status', ['paid', 'detected', 'review'])
         .neq('id', id);
 
-      if (duplicateClaims && duplicateClaims.length > 0) {
-        console.error(`[CRITICAL SECURITY ALERT] tx_hash ${txHash} is ALREADY claimed by paid session(s) ${duplicateClaims.map((d: any) => d.id).join(', ')}! Rejecting duplicate claim for session ${id}.`);
+      const hasPaidOwner = (duplicateClaims || []).some((d: any) => d.status === 'paid');
+      const hasAnyOwnerOnClosed = isAlreadyClosed && (duplicateClaims || []).length > 0;
+
+      if (hasPaidOwner || hasAnyOwnerOnClosed) {
+        console.error(`[CRITICAL SECURITY ALERT] tx_hash ${txHash} is ALREADY claimed by session(s) ${duplicateClaims.map((d: any) => `${d.id}(${d.status})`).join(', ')}! Rejecting duplicate claim for session ${id}.`);
         txHash = null;
         receivedAmount = 0;
-        status = nowMs > expMs ? 'expired' : 'pending';
+        status = isAlreadyClosed ? currentSession.status : (nowMs > expMs ? 'expired' : 'pending');
       }
     } catch (dupErr) {
       console.error('[tx_hash uniqueness check error]:', dupErr);
@@ -860,12 +863,22 @@ export async function syncSessionWithGateway(id: string, db: any): Promise<any> 
       paid_at: paidAt || (status === 'paid' ? new Date().toISOString() : null),
     };
 
-    await db
+    const { error: sessionUpdateErr } = await db
       .from('crypto_sessions')
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .update(updatePayload as any)
       .eq('id', id)
       .neq('status', 'cancelled');
+
+    if (sessionUpdateErr) {
+      const errMsg = sessionUpdateErr.message || '';
+      if ((sessionUpdateErr as any).code === '23505' || errMsg.includes('uniq_crypto_sessions_paid_tx_hash')) {
+        console.error(`[CRITICAL SECURITY ALERT] DB unique index blocked duplicate tx_hash ${txHash} for session ${id}. Aborting fulfillment!`);
+        return currentSession;
+      }
+      console.error(`[Session Sync] Failed to update session ${id}:`, errMsg);
+      return currentSession;
+    }
 
     // When session is paid, ensure all associated orders are fulfilled (fire-and-forget to avoid blocking the GET/POST handler)
     if (status === 'paid' && currentSession.status !== 'cancelled' && currentSession.status !== 'expired' && currentSession.status !== 'review') {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import { getTicketTranslations } from '@/lib/i18n/ticket-translations';
+import { TurnstileWidget } from '@/components/TurnstileWidget';
 
 export interface TicketModalOptions {
   invoiceId?: string;
@@ -39,6 +40,8 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdTicket, setCreatedTicket] = useState<{ id: string; ticket_number: string } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   // Focus management, focus trap & Esc listener
   useEffect(() => {
@@ -201,6 +204,8 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
           invoiceId: invoiceId.trim() || undefined,
           iccid: iccid.trim() || undefined,
           attachments,
+          turnstileToken: turnstileToken || undefined,
+          website: honeypot || undefined,
         }),
       });
 
@@ -457,6 +462,25 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
                   </div>
                 )}
               </div>
+
+              <input
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+                className="hidden"
+              />
+
+              {!isEmailLocked && (
+                <TurnstileWidget
+                  action="support_ticket"
+                  onVerify={setTurnstileToken}
+                  className="flex justify-center"
+                />
+              )}
 
               {/* Submit Buttons */}
               <div className="pt-2 flex items-center justify-end gap-3">

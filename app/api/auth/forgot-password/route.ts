@@ -5,15 +5,46 @@ import { getClientIp, checkRateLimit, recordFailedAttempt } from '@/lib/auth/rat
 import { getEffectiveAccountStatus, getAccountLockMessage } from '@/lib/auth/accountStatus';
 import { sendGenericEmail } from '@/lib/email/mailer';
 import { getPublicBaseUrl } from '@/lib/url';
+import { validateEmail } from '@/lib/validation/email';
+import { getIpSubnet, enforceRateLimits, verifyTurnstileToken } from '@/lib/security/antiAbuse';
 
 export async function POST(req: Request) {
   try {
     const ip = getClientIp(req);
+    const ipSubnet = getIpSubnet(ip);
     const body = await req.json().catch(() => ({}));
-    const email = (body?.email || '').trim().toLowerCase();
+    const rawEmail = (body?.email || '').trim().toLowerCase();
 
-    if (!email) {
+    if (!rawEmail) {
       return NextResponse.json({ error: 'E-Mail-Adresse ist erforderlich.' }, { status: 400 });
+    }
+
+    const emailValidation = validateEmail(rawEmail);
+    if (!emailValidation.isValid) {
+      return NextResponse.json({
+        success: true,
+        message: 'Wenn die Adresse gültig ist, haben wir dir einen Link zum Zurücksetzen deines Passworts geschickt.',
+      });
+    }
+    const email = emailValidation.normalized;
+
+    const captchaRes = await verifyTurnstileToken(
+      body?.turnstileToken || body?.['cf-turnstile-response'] || req.headers.get('x-turnstile-token'),
+      ip
+    );
+    if (!captchaRes.ok) {
+      return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });
+    }
+
+    const rl = await enforceRateLimits([
+      { key: `forgot_pw:subnet1h:${ipSubnet}`, max: 8, windowSeconds: 3600, blockSeconds: 1800, label: 'forgot_pw_subnet_1h' },
+      { key: 'forgot_pw:global1h', max: 20, windowSeconds: 3600, blockSeconds: 600, label: 'forgot_pw_global_1h' },
+    ]);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'rate_limited', retryAfter: rl.retryAfterSeconds },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+      );
     }
 
     const ipKey = `forgot_pw:ip:${ip}`;
@@ -95,6 +126,7 @@ export async function POST(req: Request) {
       try {
         await sendGenericEmail({
           to: user.email,
+          emailType: 'passwort_reset',
           subject: userLocale === 'de' ? 'Passwort zurücksetzen – PureSim' : 'Reset your password – PureSim',
           text: `Hallo,\n\nklicke auf diesen Link, um ein neues Passwort festzulegen:\n${resetUrl}\n\nDieser Link ist 1 Stunde gültig. Falls du dies nicht angefordert hast, ignoriere diese E-Mail.`,
           html: `<p>Hallo,</p><p>klicke auf den folgenden Button, um ein neues Passwort für dein PureSim-Konto festzulegen:</p><p><a href="${resetUrl}" style="background:#2563eb;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:bold;display:inline-block;">Neues Passwort festlegen</a></p><p style="color:#64748b;font-size:12px;">Link gültig für 1 Stunde. Falls du dies nicht angefordert hast, ignoriere bitte diese Nachricht.</p>`,

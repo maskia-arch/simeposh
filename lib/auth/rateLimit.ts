@@ -2,8 +2,11 @@ import { query } from '@/lib/db';
 import { sendTicketAdminAlertEmail } from '@/lib/email/mailer';
 
 export function getClientIp(req: Request): string {
-  const xRealIp = req.headers.get('x-real-ip');
-  if (xRealIp) return xRealIp.trim();
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp && /^[0-9a-fA-F.:]+$/.test(cfIp)) return cfIp;
+
+  const xRealIp = req.headers.get('x-real-ip')?.trim();
+  if (xRealIp && /^[0-9a-fA-F.:]+$/.test(xRealIp)) return xRealIp;
 
   return '127.0.0.1';
 }

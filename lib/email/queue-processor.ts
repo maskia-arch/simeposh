@@ -1,6 +1,7 @@
 import { query } from '@/lib/db';
-import { getEmailQuotaStatus } from './quota';
+import { getEmailQuotaStatus, TRANSACTIONAL_BUFFER } from './quota';
 import { sendMailDirect } from './mailer';
+import { isBlockedEmailDomain } from '@/lib/validation/email';
 import type { QueuedEmailRow } from './queue';
 
 export interface QueueProcessResult {
@@ -97,6 +98,43 @@ export async function processEmailQueue(batchLimit: number = 100): Promise<Queue
     let deferredCount = 0;
 
     for (const item of batch as QueuedEmailRow[]) {
+      // Drop blocked/reserved domains permanently without hitting SMTP/Resend
+      if (isBlockedEmailDomain(item.recipient_email)) {
+        await query(
+          `UPDATE public.email_queue
+           SET status = 'failed', last_error = 'blocked_reserved_domain', updated_at = NOW()
+           WHERE id = $1`,
+          [item.id]
+        );
+        failedCount++;
+        continue;
+      }
+
+      // Drop stale expired krypto_checkout reminders (> 2h old) so they never waste quota
+      if (item.email_type === 'krypto_checkout') {
+        const ageMs = Date.now() - new Date(item.created_at).getTime();
+        if (ageMs > 2 * 60 * 60 * 1000) {
+          await query(
+            `UPDATE public.email_queue
+             SET status = 'failed', last_error = 'expired_checkout_link', updated_at = NOW()
+             WHERE id = $1`,
+            [item.id]
+          );
+          failedCount++;
+          continue;
+        }
+      }
+
+      // Always keep TRANSACTIONAL_BUFFER reserved for Priority 1 emails
+      if (item.priority > 1) {
+        const liveQuota = await getEmailQuotaStatus();
+        if (!liveQuota.canSendMarketing) {
+          console.warn(`[email_queue] Buffer active (${liveQuota.dailyRemaining} remaining <= ${TRANSACTIONAL_BUFFER}). Stopping Priority 2+ dispatch.`);
+          deferredCount++;
+          break;
+        }
+      }
+
       // Mark as processing
       await query(
         `UPDATE public.email_queue SET status = 'processing', updated_at = NOW() WHERE id = $1`,
@@ -138,7 +176,24 @@ export async function processEmailQueue(batchLimit: number = 100): Promise<Queue
           errorMsg.includes('limit') ||
           errorMsg.includes('Too Many Requests');
 
-        if (isQuotaOrRateLimit) {
+        const isPermanentInvalid =
+          errorMsg.includes('422') ||
+          errorMsg.includes('550') ||
+          errorMsg.includes('Invalid `to` field') ||
+          errorMsg.includes('validation_error');
+
+        if (isPermanentInvalid) {
+          await query(
+            `UPDATE public.email_queue
+             SET status = 'failed',
+                 attempts = attempts + 1,
+                 last_error = $2,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [item.id, errorMsg]
+          );
+          failedCount++;
+        } else if (isQuotaOrRateLimit) {
           // Put back to pending and schedule for next 03:00 reset
           await query(
             `UPDATE public.email_queue 
