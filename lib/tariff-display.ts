@@ -374,12 +374,71 @@ function extractGbFromName(name: string): number | null {
 }
 
 /**
+ * Pure client- and server-safe helpers for classifying Unlimited tiers.
+ *
+ * - Real Unlimited (`unlimited_real`): true unthrottled unlimited (fixed-duration, dataType = 1, e.g. Japan KDDI).
+ * - Fixed-duration Unlimited (`is_fixed_unlimited`): non-DayPass unlimited packages such as
+ *   `No-Throttling-Unlimited` (Real Unlimited) and `Unlimited-10Mbps` (dataType = 1, data_gb = 999).
+ * - DayPass (`isDayPassTariff`): classic 1–365 day configurable DayPass (`dataType = 2`, daily high-speed quota).
+ */
+export interface UnlimitedClassifiable {
+  tariff_type?: string | null;
+  tariffType?: string | null;
+  data_gb?: number | null;
+  dataGb?: number | null;
+  name?: string | null;
+  is_fixed_unlimited?: boolean | null;
+  raw_data_type?: string | number | null;
+  raw_data?: { dataType?: string | number | null } | null;
+  speed_kbps?: number | null;
+}
+
+export function isRealUnlimitedTariff(tariff: UnlimitedClassifiable | null | undefined): boolean {
+  if (!tariff) return false;
+  const type = String(tariff.tariff_type ?? tariff.tariffType ?? '').toLowerCase();
+  if (type === 'unlimited_real') return true;
+  const name = String(tariff.name ?? '').toLowerCase();
+  return /no[-_\s]?throttl|unthrottled/.test(name) && name.includes('unlimited');
+}
+
+export function isFixedDurationUnlimitedTariff(tariff: UnlimitedClassifiable | null | undefined): boolean {
+  if (!tariff) return false;
+  if (tariff.is_fixed_unlimited === true) return true;
+  if (isRealUnlimitedTariff(tariff)) return true;
+  const type = String(tariff.tariff_type ?? tariff.tariffType ?? '').toLowerCase();
+  if (!type.startsWith('unlimited')) return false;
+  const rawDt = tariff.raw_data_type ?? tariff.raw_data?.dataType;
+  if (rawDt !== undefined && rawDt !== null && String(rawDt) === '1') return true;
+  const gb = Number(tariff.data_gb ?? tariff.dataGb ?? 0);
+  if (Number.isFinite(gb) && gb >= 999) return true;
+  const name = String(tariff.name ?? '').toLowerCase();
+  return /\b10\s*mbps\b/.test(name) && name.includes('unlimited');
+}
+
+export function isDayPassTariff(tariff: UnlimitedClassifiable | null | undefined): boolean {
+  if (!tariff) return false;
+  if (isFixedDurationUnlimitedTariff(tariff)) return false;
+  const type = String(tariff.tariff_type ?? tariff.tariffType ?? '').toLowerCase();
+  const gb = tariff.data_gb ?? tariff.dataGb;
+  return type === 'unlimited_eco' || type === 'unlimited_pro' || (type.startsWith('unlimited') && type !== 'unlimited_real') || gb === 0;
+}
+
+export function isUnlimitedTariff(tariff: UnlimitedClassifiable | null | undefined): boolean {
+  if (!tariff) return false;
+  const type = String(tariff.tariff_type ?? tariff.tariffType ?? '').toLowerCase();
+  const gb = tariff.data_gb ?? tariff.dataGb;
+  return type.startsWith('unlimited') || gb === 0;
+}
+
+/**
  * Constructs the canonical, fully localized checkout tariff name including
- * localized country, English proper tariff type (Unlimited Pro / Unlimited Eco / Travel Standard / Travel Premium),
+ * localized country, English proper tariff type (Real Unlimited / Unlimited Pro / Unlimited Eco / Travel Standard / Travel Premium),
  * localized data volume, and localized validity duration.
  *
  * Examples:
  *   de: "Deutschland · Unlimited Pro · 1 GB/Tag · 28 Tage"
+ *   de: "Japan · Real Unlimited · 7 Tage"
+ *   de: "Japan · Unlimited Pro · 10 Mbps · 7 Tage"
  *   en: "Germany · Unlimited Pro · 1 GB/day · 28 days"
  *   cs: "Německo · Unlimited Pro · 1 GB/den · 28 dní"
  *   tr: "Almanya · Unlimited Pro · 1 GB/gün · 28 gün"
@@ -410,7 +469,9 @@ export function formatFullCheckoutTariffName(
     ? tariff.isPremium
     : isPremiumTariff({ name: tariff.name, tariff_type: tariff.tariffType });
 
-  if (rawType === 'unlimited_pro' || rawName.includes('unlimited pro')) {
+  if (rawType === 'unlimited_real' || /no[-_\s]?throttl|unthrottled/.test(rawName)) {
+    typeLabel = 'Real Unlimited';
+  } else if (rawType === 'unlimited_pro' || rawName.includes('unlimited pro') || (rawName.includes('10mbps') && rawName.includes('unlimited'))) {
     typeLabel = 'Unlimited Pro';
   } else if (rawType === 'unlimited_eco' || rawName.includes('unlimited eco')) {
     typeLabel = 'Unlimited Eco';
@@ -424,10 +485,16 @@ export function formatFullCheckoutTariffName(
 
   // 3. Resolve data volume
   let volumeLabel = '';
-  const isUnlimited = typeLabel.startsWith('Unlimited');
+  const isReal = typeLabel === 'Real Unlimited';
+  const isFixed10Mbps = !isReal && typeLabel === 'Unlimited Pro' && (rawName.includes('10mbps') || (tariff.dataGb ?? 0) >= 999);
+  const isUnlimited = typeLabel.startsWith('Unlimited') || isReal;
   const gb = tariff.dataGb ?? (tariff.name ? extractGbFromName(tariff.name) : null);
-  if (isUnlimited) {
-    const effectiveGb = gb && gb > 0 ? gb : 1;
+  if (isReal) {
+    volumeLabel = '';
+  } else if (isFixed10Mbps) {
+    volumeLabel = '10 Mbps';
+  } else if (isUnlimited) {
+    const effectiveGb = gb && gb > 0 && gb < 999 ? gb : 1;
     const dayWord = PER_DAY_SUFFIXES[locale] || '/day';
     volumeLabel = `${formatGb(effectiveGb)}${dayWord}`;
   } else if (gb && gb > 0) {
@@ -869,19 +936,26 @@ export function getTariffActivationNoticeKey(tariff: {
 
 /**
  * Returns the speed description for an unlimited tariff.
+ * For unlimited_real: no throttling / full 5G speed description.
  * For unlimited_eco: uses tariff.throttle_speed if present, or generic note without 512 kbps fallback.
- * For unlimited_pro: uses pro description.
+ * For unlimited_pro: uses 10 Mbps description for fixed-duration 10 Mbps plans, otherwise standard pro description.
  */
 export function getTariffSpeedDesc(
-  tariff: { tariff_type?: string | null; throttle_speed?: string | null },
+  tariff: { tariff_type?: string | null; throttle_speed?: string | null; speed_kbps?: number | null; name?: string | null; is_fixed_unlimited?: boolean | null },
   t: (key: any, vars?: Record<string, string | number>) => string,
 ): string {
+  if (tariff.tariff_type === 'unlimited_real') {
+    return t('tp_real_desc');
+  }
   if (tariff.tariff_type === 'unlimited_eco') {
     const speed = tariff.throttle_speed?.trim();
     if (speed) {
       return t('tp_eco_desc', { speed });
     }
     return t('tp_eco_desc_generic');
+  }
+  if ((tariff.speed_kbps && tariff.speed_kbps >= 10000) || (tariff.name ?? '').toLowerCase().includes('10mbps')) {
+    return t('tp_pro_10mbps_desc');
   }
   return t('tp_pro_desc');
 }

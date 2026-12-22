@@ -10,8 +10,8 @@ import { CheckoutModal } from '@/components/CheckoutModal';
 import { useCart } from '@/components/CartProvider';
 import { useTranslation } from '@/lib/i18n';
 import type { TranslationKeys } from '@/lib/i18n';
-import { displayCountryName, coverageLabel, getTariffOperators, isoName, cleanTariffName, formatLocalizedTariffName, getTariffSpecialFeatures, getReloadabilityInfo, isPremiumTariff, getTariffBreakoutIp, formatIpFullList, isTurkeyTariff, getTariffActivationNoticeKey, getTariffSpeedDesc } from '@/lib/tariff-display';
-import { PlaneIcon, InfinityIcon, EcoIcon, BoltIcon, GlobeIcon, TagIcon, NoPhoneIcon, ShieldIcon, InfoIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
+import { displayCountryName, coverageLabel, getTariffOperators, isoName, cleanTariffName, formatLocalizedTariffName, getTariffSpecialFeatures, getReloadabilityInfo, isPremiumTariff, getTariffBreakoutIp, formatIpFullList, isTurkeyTariff, getTariffActivationNoticeKey, getTariffSpeedDesc, isRealUnlimitedTariff, isFixedDurationUnlimitedTariff, isDayPassTariff } from '@/lib/tariff-display';
+import { PlaneIcon, InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, GlobeIcon, TagIcon, NoPhoneIcon, ShieldIcon, InfoIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
 import { PriceChart } from '@/components/PriceChart';
 import { useHideChatBubble } from '@/lib/useHideChatBubble';
 import { useThemeDemo } from '@/lib/theme-demo-context';
@@ -32,6 +32,7 @@ const TYPE_INFO: Record<string, { icon: React.ReactNode; color: string; labelKey
   travel_standard: { icon: <TravelGlobeIcon size={14} className="currentColor" />, color: 'bg-sky-50 text-sky-700 border-sky-200', labelKey: 'badge_travel', descKey: 'tp_travel_desc' },
   unlimited_eco: { icon: <EcoIcon size={14} />, color: 'bg-emerald-50 text-emerald-700 border-emerald-200', labelKey: 'cfg_eco',      descKey: 'tp_eco_desc' },
   unlimited_pro: { icon: <BoltIcon size={14} className="currentColor" />, color: 'bg-violet-50 text-violet-700 border-violet-200',    labelKey: 'cfg_pro',      descKey: 'tp_pro_desc' },
+  unlimited_real: { icon: <RealUnlimitedIcon size={14} className="text-amber-300" />, color: 'bg-gradient-to-r from-slate-900 to-indigo-900 text-amber-200 border-amber-400/60', labelKey: 'cfg_real', descKey: 'tp_real_desc' },
 };
 
 interface Props {
@@ -101,6 +102,10 @@ export function TariffDetailModal({ tariff, onClose }: Props) {
   const ops          = getTariffOperators(tariff, 8);
   const typeInfo     = tariff.tariff_type ? TYPE_INFO[tariff.tariff_type] : null;
   const isUnlimited  = tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0;
+  const isReal       = isRealUnlimitedTariff(tariff);
+  const isFixedUnl   = isFixedDurationUnlimitedTariff(tariff);
+  const isDayPass    = isDayPassTariff(tariff);
+  const is10Mbps     = !isReal && isFixedUnl && ((tariff.speed_kbps ?? 0) >= 10000 || (tariff.name ?? '').toLowerCase().includes('10mbps'));
   const isTravel     = !isUnlimited;
   const countryLabel = displayCountryName(tariff, locale);
   const coverage     = coverageLabel(tariff, locale);
@@ -152,6 +157,7 @@ export function TariffDetailModal({ tariff, onClose }: Props) {
 
         {/* ── Top Gradient Accent Bar ── */}
         <div className={`h-2.5 w-full shrink-0 ${
+          isReal ? 'bg-gradient-to-r from-slate-900 via-indigo-600 to-amber-400' :
           tariff.tariff_type === 'unlimited_pro' ? 'bg-gradient-to-r from-violet-500 via-purple-500 to-indigo-500' :
           tariff.tariff_type === 'unlimited_eco' ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500' :
           isPremium ? 'bg-gradient-to-r from-amber-500 via-orange-400 to-amber-600' :
@@ -252,9 +258,13 @@ export function TariffDetailModal({ tariff, onClose }: Props) {
                 {isUnlimited ? '∞' : formatGb(tariff.data_gb)}
               </p>
               <p className="text-[11px] font-bold text-slate-500 mt-0.5">{t('card_data')}</p>
-              {isUnlimited && tariff.data_gb && Number(tariff.data_gb) > 0 && (
+              {isReal ? (
+                <p className="text-[10px] font-semibold text-indigo-700 mt-0.5">{t('card_speed_real')}</p>
+              ) : is10Mbps ? (
+                <p className="text-[10px] font-semibold text-violet-700 mt-0.5">{t('card_speed_10mbps')}</p>
+              ) : isDayPass && tariff.data_gb && Number(tariff.data_gb) > 0 && Number(tariff.data_gb) < 999 ? (
                 <p className="text-[9px] font-semibold text-brand-600 mt-0.5">{formatGb(tariff.data_gb)}/{t('cfg_day')}</p>
-              )}
+              ) : null}
             </div>
             <div className="rounded-2xl bg-slate-50 p-3 text-center border border-slate-200/80 shadow-2xs">
               <p className="text-lg sm:text-xl font-extrabold text-slate-800 leading-tight">{tariff.validity_days}{t('card_days')}</p>
@@ -317,10 +327,17 @@ export function TariffDetailModal({ tariff, onClose }: Props) {
           )}
 
           {/* ── Unlimited Speed Info Note ── */}
-          {typeInfo && (tariff.tariff_type === 'unlimited_eco' || tariff.tariff_type === 'unlimited_pro') && (
+          {typeInfo && (tariff.tariff_type === 'unlimited_eco' || tariff.tariff_type === 'unlimited_pro' || tariff.tariff_type === 'unlimited_real') && (
             <div className={`rounded-2xl border px-4 py-3 text-xs ${typeInfo.color}`}>
               <p className="font-bold flex items-center gap-1.5">{typeInfo.icon} {getTariffSpeedDesc(tariff, t)}</p>
-              <p className="mt-1 text-[11px] opacity-85 leading-relaxed">{t('det_renew_note')}</p>
+              {isFixedUnl && tariff.hotspot_gb && (
+                <p className="mt-1.5 text-[11px] font-semibold opacity-95">
+                  📶 {t('cfg_hotspot_total', { gb: tariff.hotspot_gb })}
+                </p>
+              )}
+              <p className="mt-1 text-[11px] opacity-85 leading-relaxed">
+                {isFixedUnl ? t('det_real_note') : t('det_renew_note')}
+              </p>
             </div>
           )}
 

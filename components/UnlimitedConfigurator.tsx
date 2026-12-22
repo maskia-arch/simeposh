@@ -15,11 +15,11 @@ import { formatDaysWithUnit, formatDayMark, formatPercent, getPluralKeySuffix, f
 import { useCart } from '@/components/CartProvider';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
-import { getTariffSpecialFeatures, getTariffOperators, bestNetworkType, displayCountryName, getReloadabilityInfo } from '@/lib/tariff-display';
-import { InfinityIcon, EcoIcon, BoltIcon, NetworkIcon, GiftIcon, InfoIcon, SearchIcon, ShieldIcon } from '@/components/Icons';
+import { getTariffSpecialFeatures, getTariffOperators, bestNetworkType, displayCountryName, getReloadabilityInfo, isRealUnlimitedTariff, isFixedDurationUnlimitedTariff, isDayPassTariff } from '@/lib/tariff-display';
+import { InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, NetworkIcon, GiftIcon, InfoIcon, SearchIcon, ShieldIcon } from '@/components/Icons';
 
 type Tariff = PublicTariff;
-type TariffType = 'unlimited_eco' | 'unlimited_pro';
+type TariffType = 'unlimited_eco' | 'unlimited_pro' | 'unlimited_real';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -414,11 +414,13 @@ export function UnlimitedConfigurator({
   const availableSpeedTypes = useMemo(() => {
     if (!selectedCountry) return [];
     const countryTariffs = tariffs.filter((t) => t.country_code === selectedCountry);
-    const hasEco = countryTariffs.some((t) => t.tariff_type === 'unlimited_eco');
-    const hasPro = countryTariffs.some((t) => t.tariff_type === 'unlimited_pro');
+    const hasEco  = countryTariffs.some((t) => t.tariff_type === 'unlimited_eco');
+    const hasPro  = countryTariffs.some((t) => t.tariff_type === 'unlimited_pro');
+    const hasReal = countryTariffs.some((t) => isRealUnlimitedTariff(t));
     const types: TariffType[] = [];
-    if (hasEco) types.push('unlimited_eco');
-    if (hasPro) types.push('unlimited_pro');
+    if (hasEco)  types.push('unlimited_eco');
+    if (hasPro)  types.push('unlimited_pro');
+    if (hasReal) types.push('unlimited_real');
     return types;
   }, [tariffs, selectedCountry]);
 
@@ -428,7 +430,7 @@ export function UnlimitedConfigurator({
     }
   }, [availableSpeedTypes, tariffType]);
 
-  // ── Step 3: Available GB options ──────────────────────────────────────────
+  // ── Step 3: Available options (DayPass GB vs Fixed-Duration Real / 10Mbps) ─
   const availablePackages = useMemo(() => {
     if (!selectedCountry) return [];
     return tariffs.filter(
@@ -436,15 +438,49 @@ export function UnlimitedConfigurator({
     );
   }, [tariffs, selectedCountry, tariffType]);
 
+  const isRealMode = tariffType === 'unlimited_real';
+
+  const fixedDurationPackages = useMemo(() => {
+    if (isRealMode) {
+      return [...availablePackages].sort((a, b) => Number(a.validity_days) - Number(b.validity_days));
+    }
+    return [...availablePackages.filter((t) => isFixedDurationUnlimitedTariff(t))].sort(
+      (a, b) => Number(a.validity_days) - Number(b.validity_days)
+    );
+  }, [availablePackages, isRealMode]);
+
+  const dayPassPackages = useMemo(() => {
+    if (isRealMode) return [];
+    return availablePackages.filter((t) => !isFixedDurationUnlimitedTariff(t));
+  }, [availablePackages, isRealMode]);
+
+  const [selectedFixedCode, setSelectedFixedCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isRealMode) {
+      if (fixedDurationPackages.length > 0 && !fixedDurationPackages.some((p) => p.package_code === selectedFixedCode)) {
+        const preferred = fixedDurationPackages.find((p) => Number(p.validity_days) === 7) ?? fixedDurationPackages[0];
+        setSelectedFixedCode(preferred.package_code);
+      }
+    } else if (selectedFixedCode && !fixedDurationPackages.some((p) => p.package_code === selectedFixedCode)) {
+      setSelectedFixedCode(null);
+    }
+  }, [isRealMode, fixedDurationPackages, selectedFixedCode]);
+
+  const activeFixedPackage = useMemo(
+    () => fixedDurationPackages.find((p) => p.package_code === selectedFixedCode) ?? (isRealMode ? fixedDurationPackages[0] ?? null : null),
+    [fixedDurationPackages, selectedFixedCode, isRealMode]
+  );
+
   // Unique country coverage options (e.g. [6, 20]) for regional packages
   const coverageOptions = useMemo(() => {
     const set = new Set<number>();
-    availablePackages.forEach((t) => {
+    dayPassPackages.forEach((t) => {
       const count = (t.location_codes ?? []).length;
       if (count > 1) set.add(count);
     });
     return Array.from(set).sort((a, b) => a - b);
-  }, [availablePackages]);
+  }, [dayPassPackages]);
 
   const [selectedCoverage, setSelectedCoverage] = useState<number | null>(null);
 
@@ -461,15 +497,15 @@ export function UnlimitedConfigurator({
   const gbOptions = useMemo(() => {
     const set = new Set<number>();
     const filtered = selectedCoverage !== null
-      ? availablePackages.filter((t) => (t.location_codes ?? []).length === selectedCoverage)
-      : availablePackages;
+      ? dayPassPackages.filter((t) => (t.location_codes ?? []).length === selectedCoverage)
+      : dayPassPackages;
     filtered.forEach((t) => {
-      if (t.data_gb !== null && Number(t.data_gb) > 0) {
+      if (t.data_gb !== null && Number(t.data_gb) > 0 && Number(t.data_gb) < 999) {
         set.add(Number(t.data_gb));
       }
     });
     return Array.from(set).sort((a, b) => a - b);
-  }, [availablePackages, selectedCoverage]);
+  }, [dayPassPackages, selectedCoverage]);
 
   useEffect(() => {
     if (gbOptions.length > 0 && (selectedGb === null || !gbOptions.includes(selectedGb))) {
@@ -478,23 +514,28 @@ export function UnlimitedConfigurator({
   }, [gbOptions, selectedGb]);
 
   // ── Step 4: Price & supplier product resolution ───────────────────────────
+  const isFixedSelection = Boolean(isRealMode || activeFixedPackage);
+
   const bestPackage = useMemo<Tariff | null>(() => {
-    if (selectedGb === null || availablePackages.length === 0) return null;
-    let matching = availablePackages.filter((t) => Number(t.data_gb) === selectedGb);
+    if (isFixedSelection && activeFixedPackage) return activeFixedPackage;
+    if (selectedGb === null || dayPassPackages.length === 0) return dayPassPackages[0] ?? null;
+    let matching = dayPassPackages.filter((t) => Number(t.data_gb) === selectedGb);
     if (selectedCoverage !== null && matching.some((t) => (t.location_codes ?? []).length === selectedCoverage)) {
       matching = matching.filter((t) => (t.location_codes ?? []).length === selectedCoverage);
     }
-    if (matching.length === 0) return availablePackages[0];
+    if (matching.length === 0) return dayPassPackages[0];
     return matching.reduce((best, t) => (perDayEur(t) < perDayEur(best) ? t : best));
-  }, [availablePackages, selectedGb, selectedCoverage]);
+  }, [isFixedSelection, activeFixedPackage, dayPassPackages, selectedGb, selectedCoverage]);
+
+  const effectiveDays = isFixedSelection && bestPackage ? Math.max(1, Number(bestPackage.validity_days) || 1) : days;
 
   const bestPerDay = useMemo(() => {
     return bestPackage ? perDayEur(bestPackage) : null;
   }, [bestPackage]);
 
-  // Fetch price table dynamically if not preloaded (e.g. in /tariffs when switching countries)
+  // Fetch price table dynamically ONLY for configurable DayPass plans
   useEffect(() => {
-    if (!bestPackage) return;
+    if (!bestPackage || isFixedSelection || !isDayPassTariff(bestPackage)) return;
     const code = bestPackage.package_code;
     if (activePriceTables[code]) return;
 
@@ -511,21 +552,33 @@ export function UnlimitedConfigurator({
     return () => {
       cancelled = true;
     };
-  }, [bestPackage, activePriceTables]);
+  }, [bestPackage, activePriceTables, isFixedSelection]);
 
   const demo = useThemeDemo();
   const activePromo = demo?.activePromo;
 
-  const currentPriceTable = bestPackage ? activePriceTables[bestPackage.package_code] : null;
-  const dayInfo = currentPriceTable?.days?.[days];
+  const currentPriceTable = !isFixedSelection && bestPackage ? activePriceTables[bestPackage.package_code] : null;
+  const dayInfo = currentPriceTable?.days?.[effectiveDays];
 
-  const frontPricePerDay = currentPriceTable?.frontPricePerDay ?? (bestPerDay ?? 0);
-  const finalPrice = dayInfo?.priceEur ?? (bestPackage ? bestPackage.sale_price_eur : null);
-  const subtotalBeforeDiscount = dayInfo?.subtotalEur ?? (finalPrice !== null ? finalPrice : null);
-  const savedEur = dayInfo?.savedEur ?? (subtotalBeforeDiscount !== null && finalPrice !== null ? Math.max(0, Math.round((subtotalBeforeDiscount - finalPrice) * 100) / 100) : 0);
-  const discountPct = dayInfo?.discountPct ?? 0;
-  const hasDiscount = finalPrice !== null && subtotalBeforeDiscount !== null && finalPrice < subtotalBeforeDiscount && discountPct > 0;
-  const perDayDisplay = finalPrice !== null ? (!hasDiscount ? frontPricePerDay : Math.min(frontPricePerDay, Math.round((finalPrice / days) * 100) / 100)) : null;
+  const frontPricePerDay = isFixedSelection
+    ? (bestPerDay ?? 0)
+    : (currentPriceTable?.frontPricePerDay ?? (bestPerDay ?? 0));
+  const finalPrice = isFixedSelection
+    ? (bestPackage ? bestPackage.sale_price_eur : null)
+    : (dayInfo?.priceEur ?? (bestPackage ? bestPackage.sale_price_eur : null));
+  const subtotalBeforeDiscount = isFixedSelection
+    ? finalPrice
+    : (dayInfo?.subtotalEur ?? (finalPrice !== null ? finalPrice : null));
+  const savedEur = isFixedSelection
+    ? 0
+    : (dayInfo?.savedEur ?? (subtotalBeforeDiscount !== null && finalPrice !== null ? Math.max(0, Math.round((subtotalBeforeDiscount - finalPrice) * 100) / 100) : 0));
+  const discountPct = isFixedSelection ? 0 : (dayInfo?.discountPct ?? 0);
+  const hasDiscount = !isFixedSelection && finalPrice !== null && subtotalBeforeDiscount !== null && finalPrice < subtotalBeforeDiscount && discountPct > 0;
+  const perDayDisplay = finalPrice !== null
+    ? (isFixedSelection
+        ? Math.round((finalPrice / effectiveDays) * 100) / 100
+        : (!hasDiscount ? frontPricePerDay : Math.min(frontPricePerDay, Math.round((finalPrice / effectiveDays) * 100) / 100)))
+    : null;
 
   // Active promotional campaign calculation (e.g. Black Week, Black Friday, Cyber Monday, Christmas)
   let promoFinalPrice: number | null = finalPrice;
@@ -540,24 +593,25 @@ export function UnlimitedConfigurator({
       promoFinalPrice = promoCalc.promoCents / 100;
       promoRefPrice = activePromo.show_reference_price ? finalPrice : null;
       promoBadge = activePromo.badge_texts?.[locale] || activePromo.badge_texts?.['de'] || `−${Math.round(activePromo.discount_basis_points / 100)} %`;
-      if (promoFinalPrice !== null && days > 0) {
-        promoPerDayDisplay = Math.round((promoFinalPrice / days) * 100) / 100;
+      if (promoFinalPrice !== null && effectiveDays > 0) {
+        promoPerDayDisplay = Math.round((promoFinalPrice / effectiveDays) * 100) / 100;
       }
     }
   }
 
-  const betterDealDays = dayInfo?.betterDealDays;
-  const betterDealPriceEur = dayInfo?.betterDealPriceEur;
-  const compareDays = dayInfo?.compareDays ?? days;
+  const betterDealDays = isFixedSelection ? undefined : dayInfo?.betterDealDays;
+  const betterDealPriceEur = isFixedSelection ? undefined : dayInfo?.betterDealPriceEur;
+  const compareDays = dayInfo?.compareDays ?? effectiveDays;
 
   const syntheticTariff = useMemo((): Tariff | null => {
-    if (!finalPrice || selectedGb === null || !selectedCountry || !bestPackage) return null;
+    if (!finalPrice || !selectedCountry || !bestPackage) return null;
+    if (!isFixedSelection && selectedGb === null) return null;
     const effectivePrice = promoFinalPrice ?? finalPrice;
     return {
       ...bestPackage,
       id:                  bestPackage.id,
-      validity_days:       days,
-      data_gb:             selectedGb,
+      validity_days:       effectiveDays,
+      data_gb:             isFixedSelection ? bestPackage.data_gb : selectedGb,
       sale_price_eur:      effectivePrice,
       regular_price_eur:   finalPrice,
       customer_price_eur:  effectivePrice,
@@ -565,7 +619,7 @@ export function UnlimitedConfigurator({
       promo_badge:         promoBadge,
       tariff_type:         tariffType,
     };
-  }, [finalPrice, promoFinalPrice, promoRefPrice, promoBadge, selectedGb, selectedCountry, days, bestPackage, tariffType]);
+  }, [finalPrice, promoFinalPrice, promoRefPrice, promoBadge, selectedGb, selectedCountry, effectiveDays, bestPackage, tariffType, isFixedSelection]);
 
   const selectedCountryData = countries.find((c) => c.code === selectedCountry);
   const localizedCountry = selectedCountryData
@@ -692,7 +746,11 @@ export function UnlimitedConfigurator({
               {availableSpeedTypes.length === 0 ? (
                 <p className="text-xs text-red-500 font-medium">Keine Unlimited-Tarife verfügbar.</p>
               ) : (
-                <div role="radiogroup" aria-labelledby="cfg-speed-label" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div
+                  role="radiogroup"
+                  aria-labelledby="cfg-speed-label"
+                  className={`grid grid-cols-1 gap-2 ${availableSpeedTypes.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+                >
                   {availableSpeedTypes.includes('unlimited_eco') && (
                     <button
                       type="button"
@@ -700,6 +758,7 @@ export function UnlimitedConfigurator({
                       aria-checked={tariffType === 'unlimited_eco'}
                       onClick={() => {
                         setTariffType('unlimited_eco');
+                        setSelectedFixedCode(null);
                         onTariffTypeChange?.('unlimited_eco');
                       }}
                       className={`rounded-xl border p-3 text-left transition-all cursor-pointer flex items-center justify-between ${
@@ -715,7 +774,7 @@ export function UnlimitedConfigurator({
                           <span className="block text-[10px] text-slate-500">{t('cfg_after_limit_eco' as any) || (isDe ? 'Nach Limit: 512 kbps' : 'After limit: 512 kbps')}</span>
                         </div>
                       </div>
-                      {tariffType === 'unlimited_eco' && <span className="h-2 w-2 rounded-full bg-emerald-500" />}
+                      {tariffType === 'unlimited_eco' && <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />}
                     </button>
                   )}
 
@@ -726,6 +785,7 @@ export function UnlimitedConfigurator({
                       aria-checked={tariffType === 'unlimited_pro'}
                       onClick={() => {
                         setTariffType('unlimited_pro');
+                        setSelectedFixedCode(null);
                         onTariffTypeChange?.('unlimited_pro');
                       }}
                       className={`rounded-xl border p-3 text-left transition-all cursor-pointer flex items-center justify-between ${
@@ -741,7 +801,33 @@ export function UnlimitedConfigurator({
                           <span className="block text-[10px] text-slate-500">{t('cfg_after_limit_pro' as any) || 'Nach Limit: ≥ 1 Mbps'}</span>
                         </div>
                       </div>
-                      {tariffType === 'unlimited_pro' && <span className="h-2 w-2 rounded-full bg-violet-500" />}
+                      {tariffType === 'unlimited_pro' && <span className="h-2 w-2 rounded-full bg-violet-500 shrink-0" />}
+                    </button>
+                  )}
+
+                  {availableSpeedTypes.includes('unlimited_real') && (
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={tariffType === 'unlimited_real'}
+                      onClick={() => {
+                        setTariffType('unlimited_real');
+                        onTariffTypeChange?.('unlimited_real');
+                      }}
+                      className={`rounded-xl border p-3 text-left transition-all cursor-pointer flex items-center justify-between ${
+                        tariffType === 'unlimited_real'
+                          ? 'border-amber-400 bg-gradient-to-br from-slate-900 to-indigo-900 text-white ring-2 ring-amber-300 shadow-md'
+                          : 'border-indigo-200 bg-indigo-50/60 hover:border-amber-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <RealUnlimitedIcon size={20} className={tariffType === 'unlimited_real' ? 'text-amber-300 shrink-0' : 'text-amber-500 shrink-0'} />
+                        <div>
+                          <span className={`block font-black text-xs ${tariffType === 'unlimited_real' ? 'text-white' : 'text-indigo-950'}`}>Real Unlimited</span>
+                          <span className={`block text-[10px] ${tariffType === 'unlimited_real' ? 'text-amber-200' : 'text-indigo-700'}`}>{t('cfg_real_sub')}</span>
+                        </div>
+                      </div>
+                      {tariffType === 'unlimited_real' && <span className="h-2 w-2 rounded-full bg-amber-300 shrink-0" />}
                     </button>
                   )}
                 </div>
@@ -777,48 +863,136 @@ export function UnlimitedConfigurator({
               </div>
             )}
 
-            {/* 2. Daily Data Volume Pills */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2">
-              <div className="flex items-center justify-between">
-                <label id="cfg-volume-label" className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                  {t('cfg_step2_volume' as any) || '2. Tägliches Highspeed-Volumen'}
-                </label>
-                <span className="text-[10px] text-slate-500">{t('cfg_renew_daily' as any) || 'Renews every day'}</span>
-              </div>
-
-              {gbOptions.length === 0 ? (
-                <p className="text-xs text-slate-400">Keine spezifischen Optionen verfügbar.</p>
-              ) : (
-                <div role="radiogroup" aria-labelledby="cfg-volume-label" className="flex flex-wrap gap-1.5">
-                  {gbOptions.map((gb) => (
-                    <button
-                      key={gb}
-                      type="button"
-                      role="radio"
-                      aria-checked={selectedGb === gb}
-                      onClick={() => setSelectedGb(gb)}
-                      className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border px-3.5 py-2 font-extrabold text-xs transition-all cursor-pointer ${
-                        selectedGb === gb
-                          ? 'border-brand-600 bg-brand-600 text-white shadow-xs ring-2 ring-brand-600 ring-offset-1'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50'
-                      }`}
-                    >
-                      {formatGb(gb)} / {t('cfg_day')}
-                    </button>
-                  ))}
+            {/* 2. Daily Data Volume Pills (DayPass) OR Fixed-Duration Selector (Real Unlimited) */}
+            {isRealMode ? (
+              <div className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-white via-indigo-50/40 to-amber-50/30 p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <label id="cfg-fixed-duration-label" className="text-xs font-extrabold uppercase tracking-wider text-indigo-900">
+                    {t('cfg_step2_duration_fixed')}
+                  </label>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-slate-900 to-indigo-900 text-amber-300 px-2.5 py-0.5 text-[10px] font-bold">
+                    <RealUnlimitedIcon size={12} className="text-amber-300" />
+                    <span>{t('cat_unlimited_real_speed')}</span>
+                  </span>
                 </div>
-              )}
-            </div>
+                <div role="radiogroup" aria-labelledby="cfg-fixed-duration-label" className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-1.5">
+                  {fixedDurationPackages.map((pkg) => {
+                    const isSelected = bestPackage?.package_code === pkg.package_code;
+                    return (
+                      <button
+                        key={pkg.package_code}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => setSelectedFixedCode(pkg.package_code)}
+                        className={`min-h-[48px] flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 transition-all cursor-pointer ${
+                          isSelected
+                            ? 'border-amber-400 bg-gradient-to-br from-slate-900 to-indigo-900 text-white shadow-sm ring-2 ring-amber-300'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/60'
+                        }`}
+                      >
+                        <span className="text-xs font-extrabold leading-tight">{formatDaysWithUnit(pkg.validity_days, locale)}</span>
+                        <span className={`text-[10px] font-semibold mt-0.5 ${isSelected ? 'text-amber-200' : 'text-slate-500'}`}>
+                          {formatCurrencyEuro(pkg.sale_price_eur, locale)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="rounded-xl bg-slate-900/5 border border-indigo-200/70 p-3 text-xs text-slate-700 space-y-1">
+                  <p className="font-bold text-indigo-950 flex items-center gap-1.5">
+                    <RealUnlimitedIcon size={14} className="text-amber-500" />
+                    <span>{t('tp_real_desc')}</span>
+                  </p>
+                  {bestPackage?.hotspot_gb && (
+                    <p className="text-[11px] font-semibold text-indigo-900">
+                      📶 {t('cfg_hotspot_total', { gb: bestPackage.hotspot_gb })}
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-600">{t('cfg_single_install_note')}</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label id="cfg-volume-label" className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      {t('cfg_step2_volume' as any) || '2. Tägliches Highspeed-Volumen'}
+                    </label>
+                    <span className="text-[10px] text-slate-500">{t('cfg_renew_daily' as any) || 'Renews every day'}</span>
+                  </div>
 
-            {/* 3. Duration Controls */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <DaySlider
-                days={days}
-                onChange={setDays}
-                tiers={currentPriceTable?.tiers}
-                currentDiscountPct={discountPct}
-              />
-            </div>
+                  {gbOptions.length === 0 ? (
+                    <p className="text-xs text-slate-400">Keine spezifischen Optionen verfügbar.</p>
+                  ) : (
+                    <div role="radiogroup" aria-labelledby="cfg-volume-label" className="flex flex-wrap gap-1.5">
+                      {gbOptions.map((gb) => (
+                        <button
+                          key={gb}
+                          type="button"
+                          role="radio"
+                          aria-checked={!activeFixedPackage && selectedGb === gb}
+                          onClick={() => {
+                            setSelectedFixedCode(null);
+                            setSelectedGb(gb);
+                          }}
+                          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border px-3.5 py-2 font-extrabold text-xs transition-all cursor-pointer ${
+                            !activeFixedPackage && selectedGb === gb
+                              ? 'border-brand-600 bg-brand-600 text-white shadow-xs ring-2 ring-brand-600 ring-offset-1'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50'
+                          }`}
+                        >
+                          {formatGb(gb)} / {t('cfg_day')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {fixedDurationPackages.length > 0 && (
+                    <div className="pt-3 mt-2 border-t border-slate-100 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-violet-800">{t('cfg_fixed_10mbps_title')}</span>
+                        <span className="text-[10px] font-semibold text-violet-600">{t('card_speed_10mbps')}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {fixedDurationPackages.map((pkg) => {
+                          const isSelected = activeFixedPackage?.package_code === pkg.package_code;
+                          return (
+                            <button
+                              key={pkg.package_code}
+                              type="button"
+                              onClick={() => setSelectedFixedCode(pkg.package_code)}
+                              className={`min-h-[44px] inline-flex flex-col items-center justify-center rounded-xl border px-3 py-1 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-violet-600 bg-violet-600 text-white shadow-xs ring-2 ring-violet-300'
+                                  : 'border-violet-200 bg-violet-50/50 text-violet-900 hover:border-violet-400'
+                              }`}
+                            >
+                              <span className="text-xs font-extrabold leading-tight">{formatDaysWithUnit(pkg.validity_days, locale)}</span>
+                              <span className={`text-[10px] font-semibold ${isSelected ? 'text-violet-100' : 'text-violet-700'}`}>
+                                {formatCurrencyEuro(pkg.sale_price_eur, locale)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Duration Controls (only for configurable DayPass plans) */}
+                {!activeFixedPackage && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                    <DaySlider
+                      days={days}
+                      onChange={setDays}
+                      tiers={currentPriceTable?.tiers}
+                      currentDiscountPct={discountPct}
+                    />
+                  </div>
+                )}
+              </>
+            )}
 
             {/* Turkey Regulatory Notice in Main Content */}
             {selectedCountryData.code === 'TR' && (
@@ -850,11 +1024,19 @@ export function UnlimitedConfigurator({
                       : localizedCountry}
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1 min-h-[34px] sm:min-h-[18px]">
-                    {tariffType === 'unlimited_eco' ? (
+                    {tariffType === 'unlimited_real' ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-indigo-800"><RealUnlimitedIcon size={14} className="text-amber-500" /> Real Unlimited</span>
+                    ) : tariffType === 'unlimited_eco' ? (
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700"><EcoIcon size={14} /> Eco</span>
                     ) : (
                       <span className="inline-flex items-center gap-1 font-semibold text-violet-700"><BoltIcon size={14} className="text-violet-600" /> Pro</span>
-                    )} · <span className="font-bold text-slate-700">{selectedGb ? `${formatGb(selectedGb)} ${t('unit_per_day')}` : '–'}</span> · <span>{formatDaysWithUnit(days, locale)}</span>
+                    )} · <span className="font-bold text-slate-700">
+                      {isRealMode
+                        ? t('card_speed_real')
+                        : activeFixedPackage
+                          ? t('card_speed_10mbps')
+                          : (selectedGb ? `${formatGb(selectedGb)} ${t('unit_per_day')}` : '–')}
+                    </span> · <span>{formatDaysWithUnit(effectiveDays, locale)}</span>
                   </p>
                 </div>
               </div>
@@ -958,10 +1140,20 @@ export function UnlimitedConfigurator({
                           {t('cfg_you_save' as any, { saved: formatCurrencyEuro(savedEur, locale) }) || (isDe ? `Du sparst ${formatCurrencyEuro(savedEur, locale)}` : `You save ${formatCurrencyEuro(savedEur, locale)}`)}
                         </div>
                       </>
+                    ) : isFixedSelection && finalPrice !== null && finalPrice > 0 ? (
+                      <>
+                        <div className="truncate text-xs">
+                          {formatDaysWithUnit(effectiveDays, locale)} · {isRealMode ? t('card_speed_real') : t('card_speed_10mbps')}
+                          {bestPackage?.hotspot_gb ? ` · ${t('cfg_hotspot_total', { gb: bestPackage.hotspot_gb })}` : ''}
+                        </div>
+                        <div className="font-semibold text-indigo-800 text-[13px] truncate">
+                          {t('cfg_single_install_note')}
+                        </div>
+                      </>
                     ) : frontPricePerDay > 0 && finalPrice !== null && finalPrice > 0 ? (
                       <>
                         <div className="truncate text-xs">
-                          {days} × {formatCurrencyEuro(frontPricePerDay, locale)} = {formatCurrencyEuro(finalPrice!, locale)}
+                          {effectiveDays} × {formatCurrencyEuro(frontPricePerDay, locale)} = {formatCurrencyEuro(finalPrice!, locale)}
                         </div>
                         <div className="font-semibold text-slate-600 text-[13px] truncate">
                           {t('cfg_standard_rate' as any) || (isDe ? 'Regulärer Tagespreis' : 'Regular daily rate')}
@@ -974,8 +1166,8 @@ export function UnlimitedConfigurator({
                     )}
                   </div>
 
-                  {/* Better Deal Recommendation or Next Tier Discount Hint: strictly preserved height on mobile & desktop */}
-                  {(() => {
+                  {/* Better Deal Recommendation or Next Tier Discount Hint: strictly preserved height on DayPass plans only */}
+                  {!isFixedSelection && (() => {
                     const nextTier = (currentPriceTable?.tiers || []).find((tier) => tier.minDays > days && tier.discountPct > discountPct);
 
                     return (
@@ -1068,7 +1260,7 @@ export function UnlimitedConfigurator({
                   type="button"
                   onClick={() => {
                     if (!syntheticTariff) return;
-                    addItem(syntheticTariff, 1, { periodDays: days });
+                    addItem(syntheticTariff, 1, isFixedSelection ? undefined : { periodDays: effectiveDays });
                     setAdded(true);
                     setTimeout(() => setAdded(false), 1500);
                   }}
@@ -1097,7 +1289,7 @@ export function UnlimitedConfigurator({
       {syntheticTariff && promoFinalPrice !== null && (
         <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 p-3.5 shadow-2xl flex items-center justify-between gap-3">
           <div>
-            <span className="text-[10px] uppercase font-bold text-slate-500 block">{t('cfg_total' as any) || (isStandaloneRoute ? 'Total' : 'Gesamt')} ({formatDaysWithUnit(days, locale)})</span>
+            <span className="text-[10px] uppercase font-bold text-slate-500 block">{t('cfg_total' as any) || (isStandaloneRoute ? 'Total' : 'Gesamt')} ({formatDaysWithUnit(effectiveDays, locale)})</span>
             <div className="flex items-baseline gap-1.5">
               {promoRefPrice && promoRefPrice > promoFinalPrice && (
                 <span className="text-xs text-slate-400 line-through font-medium">
@@ -1116,7 +1308,7 @@ export function UnlimitedConfigurator({
             <button
               type="button"
               onClick={() => {
-                addItem(syntheticTariff, 1, { periodDays: days });
+                addItem(syntheticTariff, 1, isFixedSelection ? undefined : { periodDays: effectiveDays });
                 setAdded(true);
                 setTimeout(() => setAdded(false), 1500);
               }}
@@ -1140,7 +1332,7 @@ export function UnlimitedConfigurator({
         <CheckoutModal
           tariff={checkoutTariff}
           orderType="new_esim"
-          days={days}
+          days={isFixedSelection ? undefined : effectiveDays}
           onClose={() => setCheckoutTariff(null)}
         />
       )}

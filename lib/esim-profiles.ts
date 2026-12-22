@@ -117,7 +117,7 @@ export function derivePublicEsimStatus(params: {
 
 export function isUnlimitedPlan(dataType: number | null, tariffType: string | null): boolean {
   if (dataType !== null && dataType >= 2 && dataType <= 4) return true;
-  return tariffType === 'unlimited_eco' || tariffType === 'unlimited_pro';
+  return tariffType === 'unlimited_eco' || tariffType === 'unlimited_pro' || tariffType === 'unlimited_real';
 }
 
 /**

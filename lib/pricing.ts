@@ -263,16 +263,35 @@ export async function getDayPassPrice(
 
 /**
  * Resolves the minimum customer price for any tariff.
- * For Unlimited / DayPass plans, returns the 1-day price without discount (e.g. 0.59 €).
- * For Travel plans, returns the standard sale_price_eur.
+ * For configurable DayPass Unlimited plans (dataType=2), returns the 1-day price without discount (e.g. 0.59 €).
+ * For Travel and fixed-duration Unlimited plans (Real Unlimited, 10 Mbps), returns the standalone sale_price_eur.
  */
 export async function getTariffMinCustomerPrice(
-  tariff: TariffPricingInput & { tariff_type?: string | null; data_gb?: number | null },
+  tariff: TariffPricingInput & {
+    tariff_type?: string | null;
+    data_gb?: number | null;
+    name?: string | null;
+    is_fixed_unlimited?: boolean | null;
+    raw_data_type?: string | number | null;
+    raw_data?: { dataType?: string | number | null } | null;
+  },
   now: Date = new Date(),
   options?: { rules?: NormalizedPeriodRule[] | null; minDiscountDays?: number }
 ): Promise<number> {
-  const isUnlimited = tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0;
-  if (isUnlimited) {
+  const type = String(tariff.tariff_type ?? '').toLowerCase();
+  const rawDt = tariff.raw_data_type ?? tariff.raw_data?.dataType;
+  const gb = tariff.data_gb !== null && tariff.data_gb !== undefined ? Number(tariff.data_gb) : null;
+  const nameLower = String(tariff.name ?? '').toLowerCase();
+  const isFixedUnlimited =
+    tariff.is_fixed_unlimited === true ||
+    type === 'unlimited_real' ||
+    (type.startsWith('unlimited') && (
+      String(rawDt ?? '') === '1' ||
+      (gb !== null && Number.isFinite(gb) && gb >= 999) ||
+      /no[-_\s]?throttl|unthrottled|\b10\s*mbps\b/.test(nameLower)
+    ));
+  const isDayPass = !isFixedUnlimited && (type.startsWith('unlimited') || tariff.data_gb === 0);
+  if (isDayPass) {
     return await getDayPassPrice(tariff, 1, now, options);
   }
   return tariff.sale_price_eur;

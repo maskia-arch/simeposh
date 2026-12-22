@@ -10,7 +10,8 @@ import { CountryFlag } from '@/components/CountryFlag';
 import { Price } from '@/components/Price';
 import { useTranslation } from '@/lib/i18n';
 import { formatDayRangeWithUnit, formatPercent } from '@/lib/i18n/plural';
-import { EcoIcon, BoltIcon, InfinityIcon } from '@/components/Icons';
+import { EcoIcon, BoltIcon, InfinityIcon, RealUnlimitedIcon } from '@/components/Icons';
+import { isRealUnlimitedTariff } from '@/lib/tariff-display';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
 import { formatCurrencyEuro } from '@/lib/currency';
@@ -64,7 +65,10 @@ export function UnlimitedPageClient({
     }
   }
 
-  const [activeCategory, setActiveCategory] = useState<'unlimited_eco' | 'unlimited_pro'>('unlimited_eco');
+  const hasRealUnlimited = useMemo(() => tariffs.some((tr) => isRealUnlimitedTariff(tr)), [tariffs]);
+  const [activeCategory, setActiveCategory] = useState<'unlimited_eco' | 'unlimited_pro' | 'unlimited_real'>(
+    hasRealUnlimited ? 'unlimited_real' : 'unlimited_eco'
+  );
 
   const tiers: ClientTier[] = useMemo(() => {
     if (priceTables) {
@@ -186,8 +190,8 @@ export function UnlimitedPageClient({
       </section>
 
       {/* ── Category / Tier Switcher Bar (Reused from /tariffs) ── */}
-      <div className="mb-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-violet-50 border border-slate-200 px-5 py-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <div className="mb-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-indigo-50 border border-slate-200 px-5 py-4">
+        <div className={`grid gap-4 ${hasRealUnlimited ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           <div
             onClick={() => setActiveCategory('unlimited_eco')}
             className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
@@ -227,9 +231,31 @@ export function UnlimitedPageClient({
               <p className="text-xs text-slate-500 mt-0.5">{t('tp_pro_desc')}</p>
             </div>
           </div>
+
+          {hasRealUnlimited && (
+            <div
+              onClick={() => setActiveCategory('unlimited_real')}
+              className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                activeCategory === 'unlimited_real'
+                  ? 'border-amber-400 bg-gradient-to-br from-slate-900 to-indigo-900 text-white ring-2 ring-amber-300 shadow-md'
+                  : 'border-indigo-200 bg-indigo-50/70 hover:border-amber-400'
+              }`}
+            >
+              <span className="text-2xl shrink-0 mt-0.5"><RealUnlimitedIcon size={24} className={activeCategory === 'unlimited_real' ? 'text-amber-300' : 'text-amber-500'} /></span>
+              <div>
+                <p className={`font-bold flex items-center gap-1.5 flex-wrap ${activeCategory === 'unlimited_real' ? 'text-white' : 'text-indigo-950'}`}>
+                  <span>{t('tp_real_title')}</span>
+                  {activeCategory === 'unlimited_real' && (
+                    <span className="text-xs font-bold bg-amber-400/20 text-amber-200 px-2.5 py-0.5 rounded-full">{t('badge_active' as any) || (isDe ? 'Aktiv' : 'Active')}</span>
+                  )}
+                </p>
+                <p className={`text-xs mt-0.5 ${activeCategory === 'unlimited_real' ? 'text-indigo-100' : 'text-indigo-800'}`}>{t('tp_real_desc')}</p>
+              </div>
+            </div>
+          )}
         </div>
 
-        {tiers.length > 0 ? (
+        {activeCategory !== 'unlimited_real' && tiers.length > 0 ? (
           <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap gap-2">
             {tiers
               .filter((tier) => tier.discountPct > 0)

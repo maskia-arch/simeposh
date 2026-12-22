@@ -6,13 +6,13 @@ import { TariffsGrid }          from '@/components/TariffsGrid';
 import { UnlimitedConfigurator } from '@/components/UnlimitedConfigurator';
 import { useTranslation }        from '@/lib/i18n';
 import { aliasToCode, aliasToRegion, aliasesToCodes, aliasesToRegions, COUNTRY_ALIASES, REGION_ALIASES } from '@/lib/i18n/countryAliases';
-import { PlaneIcon, InfinityIcon, EcoIcon, BoltIcon, SearchIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
-import { isPremiumTariff, isoName, regionLabel, isRegionCode } from '@/lib/tariff-display';
+import { PlaneIcon, InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, SearchIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
+import { isPremiumTariff, isoName, regionLabel, isRegionCode, isRealUnlimitedTariff } from '@/lib/tariff-display';
 import { resolveCountryOrRegionCode } from '@/lib/destinations-shared';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 
 type Tariff = PublicTariff;
-export type ActiveCategory = 'travel' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro';
+export type ActiveCategory = 'travel' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro' | 'unlimited_real';
 export type TravelTier = 'all' | 'standard' | 'premium';
 
 /**
@@ -110,7 +110,7 @@ export function TariffsPageClient({
   const { t, locale } = useTranslation();
   const { activeTheme } = useThemeDemo();
   
-  const validCategories: ActiveCategory[] = ['travel', 'travel_premium', 'unlimited_eco', 'unlimited_pro'];
+  const validCategories: ActiveCategory[] = ['travel', 'travel_premium', 'unlimited_eco', 'unlimited_pro', 'unlimited_real'];
   const startCat: ActiveCategory = validCategories.includes(initialCategory as ActiveCategory)
     ? (initialCategory as ActiveCategory)
     : 'travel';
@@ -139,9 +139,15 @@ export function TariffsPageClient({
   );
 
   const unlimitedTariffs = useMemo(
-    () => tariffs.filter((t) => t.tariff_type === 'unlimited_eco' || t.tariff_type === 'unlimited_pro'),
+    () => tariffs.filter((t) => t.tariff_type === 'unlimited_eco' || t.tariff_type === 'unlimited_pro' || t.tariff_type === 'unlimited_real'),
     [tariffs],
   );
+
+  const realUnlimitedTariffs = useMemo(
+    () => filterTariffs(unlimitedTariffs.filter((t) => isRealUnlimitedTariff(t)), q),
+    [unlimitedTariffs, q],
+  );
+  const hasRealUnlimited = realUnlimitedTariffs.length > 0;
 
   const filteredTravel = useMemo(
     () => filterTariffs(travelTariffs, q),
@@ -155,13 +161,15 @@ export function TariffsPageClient({
   const travelStandardCount = filteredTravel.length - travelPremiumCount;
   const hasPremiumAvailable = travelPremiumCount > 0;
 
-  // Auto fallback if travel_premium is active but no premium tariffs exist for the destination/search
+  // Auto fallback if travel_premium or unlimited_real is active but no matching tariffs exist for the destination/search
   useEffect(() => {
     if (activeCategory === 'travel_premium' && !hasPremiumAvailable) {
       setActiveCategory('travel');
       setTravelTier('all');
+    } else if (activeCategory === 'unlimited_real' && !hasRealUnlimited) {
+      setActiveCategory('unlimited_eco');
     }
-  }, [activeCategory, hasPremiumAvailable]);
+  }, [activeCategory, hasPremiumAvailable, hasRealUnlimited]);
 
   const displayedTravel = useMemo(() => {
     if (activeCategory === 'travel_premium' || travelTier === 'premium') {
@@ -177,7 +185,7 @@ export function TariffsPageClient({
   const allTravelTotalCount = travelTariffs.filter((t) => !isPremiumTariff(t)).length;
 
   const isTravelView = activeCategory === 'travel' || activeCategory === 'travel_premium';
-  const isUnlimitedView = activeCategory === 'unlimited_eco' || activeCategory === 'unlimited_pro';
+  const isUnlimitedView = activeCategory === 'unlimited_eco' || activeCategory === 'unlimited_pro' || activeCategory === 'unlimited_real';
 
   // Dynamic destination / country detection for heading
   const detectedDestinationName = useMemo(() => {
@@ -216,8 +224,14 @@ export function TariffsPageClient({
         <p style={{ color: activeTheme?.isDark ? '#a1a1aa' : undefined }} className="mt-2 text-slate-500">{pageSub}</p>
       </div>
 
-      {/* ── Main Category Switcher (Fully readable on 390px, no truncated titles, no disabled 1/4 tile when 0 plans) ── */}
-      <div className={`mb-8 grid gap-3 ${hasPremiumAvailable ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'}`}>
+      {/* ── Main Category Switcher (Fully readable on 390px, no truncated titles, no disabled tiles when 0 plans) ── */}
+      <div className={`mb-8 grid gap-3 ${
+        hasPremiumAvailable && hasRealUnlimited
+          ? 'grid-cols-2 lg:grid-cols-5'
+          : (hasPremiumAvailable || hasRealUnlimited)
+            ? 'grid-cols-2 lg:grid-cols-4'
+            : 'grid-cols-1 sm:grid-cols-3'
+      }`}>
         {/* 1. Travel */}
         <button
           type="button"
@@ -364,6 +378,43 @@ export function TariffsPageClient({
             Pro
           </span>
         </button>
+
+        {/* 5. Real Unlimited (Only shown when available in catalog / search) */}
+        {hasRealUnlimited && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveCategory('unlimited_real');
+            }}
+            title={t('cat_unlimited_real_desc')}
+            className={`flex items-center justify-between rounded-2xl p-3 sm:p-4 font-semibold transition-all border cursor-pointer ${
+              activeCategory === 'unlimited_real'
+                ? 'bg-gradient-to-r from-slate-900 via-indigo-900 to-violet-900 text-white border-amber-400 shadow-md ring-2 ring-amber-300'
+                : 'bg-gradient-to-r from-indigo-50/90 to-amber-50/60 text-indigo-950 border-indigo-300 hover:border-amber-400 hover:from-indigo-100/80'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                activeCategory === 'unlimited_real' ? 'bg-white/15 text-amber-300' : 'bg-slate-900 text-amber-300'
+              }`}>
+                <RealUnlimitedIcon size={18} className="text-amber-300" />
+              </div>
+              <div className="text-left min-w-0">
+                <span className="block text-sm font-black whitespace-normal">{t('cat_unlimited_real')}</span>
+                <span className={`block text-xs leading-tight ${
+                  activeCategory === 'unlimited_real' ? 'text-amber-200' : 'text-indigo-800'
+                }`}>
+                  {t('cat_unlimited_real_speed')}
+                </span>
+              </div>
+            </div>
+            <span className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-xs font-black ${
+              activeCategory === 'unlimited_real' ? 'bg-amber-400/20 text-amber-200' : 'bg-indigo-200/80 text-indigo-950'
+            }`}>
+              {realUnlimitedTariffs.length}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* ── TRAVEL & TRAVEL PREMIUM VIEW ── */}
@@ -538,12 +589,12 @@ export function TariffsPageClient({
         </>
       )}
 
-      {/* ── UNLIMITED (ECO & PRO) VIEW ── */}
+      {/* ── UNLIMITED (ECO, PRO & REAL UNLIMITED) VIEW ── */}
       {isUnlimitedView && (
         <>
           {/* Info bar */}
-          <div className="mb-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-violet-50 border border-slate-200 px-5 py-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <div className="mb-6 rounded-2xl bg-gradient-to-r from-emerald-50 via-white to-indigo-50 border border-slate-200 px-5 py-4">
+            <div className={`grid gap-4 ${hasRealUnlimited ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
               <div
                 onClick={() => setActiveCategory('unlimited_eco')}
                 className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
@@ -582,6 +633,27 @@ export function TariffsPageClient({
                   <p className="text-xs text-slate-500 mt-0.5">{t('tp_pro_desc')}</p>
                 </div>
               </div>
+              {hasRealUnlimited && (
+                <div
+                  onClick={() => setActiveCategory('unlimited_real')}
+                  className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                    activeCategory === 'unlimited_real'
+                      ? 'border-amber-400 bg-gradient-to-br from-slate-900 to-indigo-900 text-white ring-2 ring-amber-300 shadow-md'
+                      : 'border-indigo-200 bg-indigo-50/70 hover:border-amber-400'
+                  }`}
+                >
+                  <span className="text-2xl shrink-0 mt-0.5"><RealUnlimitedIcon size={24} className={activeCategory === 'unlimited_real' ? 'text-amber-300' : 'text-amber-500'} /></span>
+                  <div>
+                    <p className={`font-bold flex items-center gap-1.5 flex-wrap ${activeCategory === 'unlimited_real' ? 'text-white' : 'text-indigo-950'}`}>
+                      <span>{t('tp_real_title')}</span>
+                      {activeCategory === 'unlimited_real' && (
+                        <span className="text-xs font-bold bg-amber-400/20 text-amber-200 px-2.5 py-0.5 rounded-full">{t('dash_active') || (locale === 'de' ? 'Aktiv' : 'Active')}</span>
+                      )}
+                    </p>
+                    <p className={`text-xs mt-0.5 ${activeCategory === 'unlimited_real' ? 'text-indigo-100' : 'text-indigo-800'}`}>{t('tp_real_desc')}</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -597,7 +669,7 @@ export function TariffsPageClient({
             <UnlimitedConfigurator
               tariffs={unlimitedTariffs}
               initialQuery={q}
-              initialTariffType={activeCategory === 'unlimited_pro' ? 'unlimited_pro' : 'unlimited_eco'}
+              initialTariffType={activeCategory === 'unlimited_real' ? 'unlimited_real' : activeCategory === 'unlimited_pro' ? 'unlimited_pro' : 'unlimited_eco'}
               onTariffTypeChange={(type) => setActiveCategory(type)}
             />
           )}

@@ -158,23 +158,38 @@ export function getVolumeBytes(pkg: EsimAccessPackage): number {
 /**
  * Detect which tariff category a package belongs to.
  *
- * Travel      – fixed data volume (volume > 0)
- * Unlimited Eco – unlimited with FUP throttle ≤ 512 kbps
- * Unlimited Pro – unlimited with FUP throttle ≥ 1 000 kbps (1 Mbps)
+ * Travel          – fixed data volume (volume > 0)
+ * Unlimited Eco   – unlimited with FUP throttle ≤ 512 kbps
+ * Unlimited Pro   – unlimited with FUP throttle ≥ 1 000 kbps (1 Mbps, e.g. 1 Mbps / 10 Mbps)
+ * Real Unlimited  – truly unthrottled unlimited plan ("No-Throttling-Unlimited")
  */
 export function detectTariffType(pkg: EsimAccessPackage): TariffType {
+  const nameLower = (pkg.name ?? '').toLowerCase();
+  const slugLower = (pkg.slug ?? '').toLowerCase();
+  const descLower = (pkg.description ?? '').toLowerCase();
+  const fupLower  = String((pkg as any).fupPolicy ?? '').toLowerCase();
+  const combined  = `${nameLower} ${slugLower} ${descLower} ${fupLower}`;
+
+  // Detect true unthrottled "Real Unlimited" packages before general checks
+  if (
+    /no[-_\s]?throttl|unthrottled/.test(combined) &&
+    (combined.includes('unlimited') || pkg.dataType === 2 || /_unl_/i.test(slugLower))
+  ) {
+    return 'unlimited_real';
+  }
+
   const volumeBytes = getVolumeBytes(pkg);
   const isUnlimited =
     volumeBytes === 0 ||
     pkg.dataType === 2 ||
     (pkg.type ?? '').toUpperCase().includes('UNLIMITED') ||
-    (pkg.name ?? '').toLowerCase().includes('unlimited') ||
-    (pkg.name ?? '').toLowerCase().includes('daily') ||
-    (pkg.name ?? '').toLowerCase().includes('day pass');
+    nameLower.includes('unlimited') ||
+    nameLower.includes('daily') ||
+    nameLower.includes('day pass');
 
   if (!isUnlimited) return 'travel_standard';
 
-  // Parse throttle speed (may come as number kbps or string "512kbps" / "1Mbps")
+  // Parse throttle speed (may come as number kbps, string "512kbps" / "1Mbps", or inside package name e.g. "Unlimited-10Mbps")
   let speedKbps = 0;
   if (typeof pkg.speed === 'number') {
     speedKbps = pkg.speed;
@@ -186,10 +201,17 @@ export function detectTariffType(pkg: EsimAccessPackage): TariffType {
       speedKbps  = unit === 'm' ? val * 1000 : val;
     }
   }
+  if (speedKbps === 0) {
+    const nm = nameLower.match(/(\d+(?:\.\d+)?)\s*(k|m)bps/i);
+    if (nm) {
+      const val  = parseFloat(nm[1]);
+      const unit = (nm[2] ?? '').toLowerCase();
+      speedKbps  = unit === 'm' ? val * 1000 : val;
+    }
+  }
 
   // Name-based heuristics as fallback
-  const nameLower = (pkg.name ?? '').toLowerCase();
-  if (speedKbps >= 1000 || nameLower.includes('pro') || nameLower.includes('1mbps')) {
+  if (speedKbps >= 1000 || nameLower.includes('pro') || nameLower.includes('1mbps') || nameLower.includes('10mbps')) {
     return 'unlimited_pro';
   }
   return 'unlimited_eco';

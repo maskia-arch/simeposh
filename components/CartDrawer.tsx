@@ -13,13 +13,14 @@ import { formatCurrencyEuro } from '@/lib/currency';
 import { CryptoPaySelector } from '@/components/CryptoPaySelector';
 import { CheckoutEmailField } from '@/components/CheckoutEmailField';
 import { createClient } from '@/lib/supabase/client';
-import { EcoIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
+import { EcoIcon, RealUnlimitedIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
 import { useHideChatBubble } from '@/lib/useHideChatBubble';
 
 const TYPE_BADGE: Record<string, { icon: React.ReactNode; label: string }> = {
-  travel:        { icon: <TravelGlobeIcon size={12} className="inline-block align-middle text-sky-600" />, label: 'Travel' },
-  unlimited_eco: { icon: <EcoIcon size={12} className="inline-block align-middle" />, label: 'Eco' },
-  unlimited_pro: { icon: <span>⚡</span>, label: 'Pro' },
+  travel:         { icon: <TravelGlobeIcon size={12} className="inline-block align-middle text-sky-600" />, label: 'Travel' },
+  unlimited_eco:  { icon: <EcoIcon size={12} className="inline-block align-middle" />, label: 'Eco' },
+  unlimited_pro:  { icon: <span>⚡</span>, label: 'Pro' },
+  unlimited_real: { icon: <RealUnlimitedIcon size={12} className="inline-block align-middle text-amber-500" />, label: 'Real Unlimited' },
 };
 
 function CustomCartIcon({ className = 'h-5 w-5' }: { className?: string }) {

@@ -10,8 +10,8 @@ import { Price } from '@/components/Price';
 import { useTranslation } from '@/lib/i18n';
 import { formatGb } from '@/lib/utils';
 import { formatDaysWithUnit } from '@/lib/i18n/plural';
-import { displayCountryName, getTariffOperators, bestNetworkType, isPremiumTariff } from '@/lib/tariff-display';
-import { TravelGlobeIcon, InfinityIcon, EcoIcon, BoltIcon, NetworkIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
+import { displayCountryName, getTariffOperators, bestNetworkType, isPremiumTariff, isRealUnlimitedTariff, isDayPassTariff } from '@/lib/tariff-display';
+import { TravelGlobeIcon, InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, NetworkIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 
 interface CountryPageClientProps {
@@ -30,7 +30,7 @@ export function CountryPageClient({
   const isDe = locale === 'de';
   const prefix = isDe ? '' : `/${locale}`;
 
-  type CategoryTab = 'all' | 'travel_standard' | 'travel_premium' | 'unlimited';
+  type CategoryTab = 'all' | 'travel_standard' | 'travel_premium' | 'unlimited' | 'unlimited_real';
   const [activeTab, setActiveTab] = useState<CategoryTab>('all');
 
   const sortTariffs = (list: PublicTariff[]): PublicTariff[] => {
@@ -68,7 +68,12 @@ export function CountryPageClient({
   );
 
   const unlimitedTariffs = useMemo(
-    () => sortTariffs(tariffs.filter((t) => t.tariff_type?.startsWith('unlimited') || t.data_gb === 0)),
+    () => sortTariffs(tariffs.filter((t) => !isRealUnlimitedTariff(t) && (t.tariff_type?.startsWith('unlimited') || t.data_gb === 0))),
+    [tariffs]
+  );
+
+  const realUnlimitedTariffs = useMemo(
+    () => [...tariffs.filter((t) => isRealUnlimitedTariff(t))].sort((a, b) => Number(a.validity_days) - Number(b.validity_days)),
     [tariffs]
   );
 
@@ -76,8 +81,9 @@ export function CountryPageClient({
     if (activeTab === 'travel_standard') return travelStandardTariffs.length;
     if (activeTab === 'travel_premium') return travelPremiumTariffs.length;
     if (activeTab === 'unlimited') return unlimitedTariffs.length;
+    if (activeTab === 'unlimited_real') return realUnlimitedTariffs.length;
     return tariffs.length;
-  }, [activeTab, tariffs.length, travelStandardTariffs.length, travelPremiumTariffs.length, unlimitedTariffs.length]);
+  }, [activeTab, tariffs.length, travelStandardTariffs.length, travelPremiumTariffs.length, unlimitedTariffs.length, realUnlimitedTariffs.length]);
 
   // Dynamic pricing metrics
   const minPrice = tariffs.length > 0
@@ -89,7 +95,15 @@ export function CountryPageClient({
     : null;
 
   const minUnlimitedPerDay = unlimitedTariffs.length > 0
-    ? Math.min(...unlimitedTariffs.map((t) => t.customer_price_eur ?? (t.sale_price_eur / Math.max(1, t.validity_days || 1))))
+    ? Math.min(...unlimitedTariffs.map((t) =>
+        isDayPassTariff(t)
+          ? (t.customer_price_eur ?? t.sale_price_eur)
+          : ((t.customer_price_eur ?? t.sale_price_eur) / Math.max(1, t.validity_days || 1))
+      ))
+    : null;
+
+  const minRealUnlimitedPrice = realUnlimitedTariffs.length > 0
+    ? Math.min(...realUnlimitedTariffs.map((t) => t.customer_price_eur ?? t.sale_price_eur))
     : null;
 
   // Collect unique local operators
@@ -232,6 +246,21 @@ export function CountryPageClient({
               </Link>
             )}
 
+            {minRealUnlimitedPrice !== null && (
+              <Link
+                href={`${prefix}/unlimited/${destination.slug}`}
+                className="min-h-[44px] text-xs border-t border-slate-100 pt-1.5 pb-1 flex items-center justify-between group transition-colors"
+                title={t('tp_real_desc')}
+              >
+                <span className="flex items-center gap-1 font-bold text-indigo-800 group-hover:underline">
+                  <RealUnlimitedIcon size={13} className="text-amber-500" /> Real Unlimited
+                </span>
+                <span className="font-bold text-indigo-900 inline-flex items-center gap-1">
+                  <span>{t('from_prefix' as any) || (isDe ? 'ab ' : 'from ')}</span><Price eur={minRealUnlimitedPrice} /> →
+                </span>
+              </Link>
+            )}
+
             {operators.length > 0 && (
               <div className="text-[11px] text-slate-600 border-t border-slate-100 pt-2 flex items-center gap-1.5">
                 <NetworkIcon size={12} className="text-slate-600 shrink-0" />
@@ -309,6 +338,23 @@ export function CountryPageClient({
               <span>Unlimited</span> ({unlimitedTariffs.length})
             </button>
           )}
+
+          {realUnlimitedTariffs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('unlimited_real')}
+              aria-pressed={activeTab === 'unlimited_real'}
+              aria-controls="tariffs-list"
+              className={`min-h-[44px] flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs md:text-sm font-extrabold transition-all cursor-pointer ${
+                activeTab === 'unlimited_real'
+                  ? 'bg-gradient-to-r from-slate-900 to-indigo-900 text-amber-300 shadow-sm ring-1 ring-amber-400/70'
+                  : 'bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100'
+              }`}
+            >
+              <RealUnlimitedIcon size={14} className={activeTab === 'unlimited_real' ? 'text-amber-300' : 'text-amber-500'} />
+              <span>Real Unlimited</span> ({realUnlimitedTariffs.length})
+            </button>
+          )}
         </div>
 
         <p className="text-xs text-slate-500">
@@ -319,7 +365,7 @@ export function CountryPageClient({
       </section>
 
       {/* ── Unlimited Builder Callout ── */}
-      {unlimitedTariffs.length > 0 && (
+      {(unlimitedTariffs.length > 0 || realUnlimitedTariffs.length > 0) && (
         <section className="mb-8 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/50 to-emerald-50 border border-emerald-200 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
           <div className="flex items-start gap-3">
             <span className="text-2xl shrink-0 mt-0.5"><EcoIcon size={24} /></span>
@@ -386,6 +432,33 @@ export function CountryPageClient({
               </Link>
             </div>
             <TariffsGrid tariffs={unlimitedTariffs} />
+          </section>
+        )}
+
+        {(activeTab === 'all' || activeTab === 'unlimited_real') && realUnlimitedTariffs.length > 0 && (
+          <section id="section-real-unlimited" className="rounded-3xl border border-indigo-200 bg-gradient-to-br from-slate-950/[0.03] via-indigo-50/60 to-amber-50/40 p-4 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+              <div>
+                <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 flex items-center gap-2">
+                  <RealUnlimitedIcon size={22} className="text-amber-500" />
+                  <span>Real Unlimited</span>
+                  <span className="text-xs font-bold bg-gradient-to-r from-slate-900 to-indigo-900 text-amber-300 px-2.5 py-0.5 rounded-full border border-amber-400/40">
+                    {t('cat_unlimited_real_speed')}
+                  </span>
+                  <span className="text-sm font-normal text-slate-600">({realUnlimitedTariffs.length})</span>
+                </h2>
+                <p className="mt-1 text-xs md:text-sm text-slate-600 max-w-2xl">
+                  {t('tp_real_desc')}
+                </p>
+              </div>
+              <Link
+                href={`${prefix}/unlimited/${destination.slug}`}
+                className="min-h-[44px] inline-flex items-center text-xs md:text-sm font-bold text-indigo-800 hover:text-indigo-950 transition-colors"
+              >
+                {t('btn_go_unlimited_builder' as any) || (isDe ? 'Zum Unlimited-Builder' : 'Go to Unlimited Builder')} →
+              </Link>
+            </div>
+            <TariffsGrid tariffs={realUnlimitedTariffs} />
           </section>
         )}
       </div>

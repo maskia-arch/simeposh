@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getDestinationBySlug, getCountryTariffs } from '@/lib/destinations';
-import { displayCountryName } from '@/lib/tariff-display';
+import { displayCountryName, isDayPassTariff, isRealUnlimitedTariff, isFixedDurationUnlimitedTariff } from '@/lib/tariff-display';
 import { getServerLocale, getServerT } from '@/lib/i18n/server';
 import { buildAlternates, BASE_URL, getOgLocale, getOgLocaleAlternates } from '@/lib/seo';
 import { formatCurrencyEuro } from '@/lib/currency';
@@ -126,6 +126,8 @@ export default async function UnlimitedDefaultPage() {
   }
 
   const unlimitedTariffs = rawUnlimitedTariffs.map((tr) => {
+    if (isRealUnlimitedTariff(tr)) return { ...tr, name: 'Real Unlimited' };
+    if (isFixedDurationUnlimitedTariff(tr)) return { ...tr, name: 'Unlimited Pro · 10 Mbps' };
     const isEco = tr.tariff_type === 'unlimited_eco' || (tr.data_gb !== null && tr.data_gb <= 1);
     const cleanName = isEco ? 'Unlimited Eco' : 'Unlimited Pro';
     return {
@@ -141,6 +143,7 @@ export default async function UnlimitedDefaultPage() {
 
   const priceTables: Record<string, UnlimitedPriceTable> = {};
   for (const tr of unlimitedTariffs) {
+    if (!isDayPassTariff(tr)) continue;
     priceTables[tr.package_code] = await getUnlimitedPriceTable(
       {
         sale_price_eur: tr.sale_price_eur,
@@ -151,12 +154,16 @@ export default async function UnlimitedDefaultPage() {
     );
   }
 
-  const oneDayPrices = unlimitedTariffs.map(
-    (tr) => priceTables[tr.package_code]?.days[1]?.priceEur ?? tr.sale_price_eur
+  const oneDayPrices = unlimitedTariffs.map((tr) =>
+    isDayPassTariff(tr)
+      ? (priceTables[tr.package_code]?.days[1]?.priceEur ?? tr.sale_price_eur)
+      : tr.sale_price_eur
   );
   const minPrice = Math.min(...oneDayPrices);
-  const perDayPrices = unlimitedTariffs.map(
-    (tr) => priceTables[tr.package_code]?.frontPricePerDay ?? (tr.sale_price_eur / Math.max(1, tr.validity_days || 1))
+  const perDayPrices = unlimitedTariffs.map((tr) =>
+    isDayPassTariff(tr)
+      ? (priceTables[tr.package_code]?.frontPricePerDay ?? (tr.sale_price_eur / Math.max(1, tr.validity_days || 1)))
+      : (tr.sale_price_eur / Math.max(1, tr.validity_days || 1))
   );
   const minPerDay = Math.min(...perDayPrices);
 

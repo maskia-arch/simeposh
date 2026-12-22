@@ -26,7 +26,7 @@ import { isValidLocale }        from '@/lib/i18n/config';
 import { getServerDict }        from '@/lib/i18n/server';
 import { formatCurrencyEuro }   from '@/lib/currency';
 import { getTopUpEligibility, getEsimRecord, hasPendingTopUpSession } from '@/lib/topup';
-import { formatFullCheckoutTariffName, formatLocalizedTariffName, displayCountryName } from '@/lib/tariff-display';
+import { formatFullCheckoutTariffName, formatLocalizedTariffName, displayCountryName, isDayPassTariff } from '@/lib/tariff-display';
 import {
   authenticateVerifiedCashUser,
   executeEsimCashCheckout,
@@ -397,15 +397,15 @@ export async function POST(request: Request) {
       if (!t) continue;
       const isTopUp = !!line.topUpIccid;
       if (!isTopUp && !t.is_active) continue;
-      const isUnlimited = (t.tariff_type?.startsWith('unlimited') ?? false) || t.data_gb === 0;
+      const isDayPass = isDayPassTariff(t);
 
       pricingItems.push({
         packageCode: t.package_code,
         salePriceEur: t.sale_price_eur,
         quantity: line.quantity,
-        validityDays: line.days ?? undefined,
-        isUnlimited,
-        discountRuleCode: t.discount_rule_code,
+        validityDays: isDayPass ? (line.days ?? undefined) : undefined,
+        isUnlimited: isDayPass,
+        discountRuleCode: isDayPass ? t.discount_rule_code : null,
         isTopUp,
         isCash: coin === 'ESIM_CASH',
       });
@@ -569,8 +569,8 @@ export async function POST(request: Request) {
           tMap.get('TOPUP_' + line.tariffId.replace(/^TOPUP_/, ''));
         if (!t) continue;
         const isTopUp = !!line.topUpIccid;
-        const isUnlimited = (t.tariff_type?.startsWith('unlimited') ?? false) || t.data_gb === 0;
-        const periodNum = isUnlimited && line.days ? line.days : null;
+        const isDayPass = isDayPassTariff(t);
+        const periodNum = isDayPass && line.days ? line.days : null;
 
         for (let n = 0; n < line.quantity; n++) {
           cashOrderLines.push({
@@ -657,9 +657,9 @@ export async function POST(request: Request) {
         const t = tMap.get(line.tariffId) || tMap.get(line.tariffId.replace(/^TOPUP_/, '')) || tMap.get('TOPUP_' + line.tariffId.replace(/^TOPUP_/, ''));
         if (!t) continue;
         const isTopUp = !!line.topUpIccid;
-        const isUnlimited = (t.tariff_type?.startsWith('unlimited') ?? false) || t.data_gb === 0;
+        const isDayPass = isDayPassTariff(t);
         const unit = calcItem.unitPromoCents / 100;
-        const periodNum = (isUnlimited && line.days) ? line.days : null;
+        const periodNum = (isDayPass && line.days) ? line.days : null;
 
         for (let n = 0; n < line.quantity; n++) {
           orderRows.push({

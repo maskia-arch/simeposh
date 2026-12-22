@@ -13,6 +13,7 @@ import { useHideChatBubble } from '@/lib/useHideChatBubble';
 import { formatCurrencyEuro } from '@/lib/currency';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
+import { isDayPassTariff } from '@/lib/tariff-display';
 
 type Tariff = PublicTariff | Database['public']['Tables']['tariffs']['Row'];
 
@@ -39,8 +40,8 @@ export function CheckoutModal({
   const [balance, setBalance] = useState<number>(0);
   const [totalSpend, setTotalSpend] = useState<number>(0);
   const [extraCashbackQueue, setExtraCashbackQueue] = useState<number>(0);
-  const isUnlimited = tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0;
-  const isTravel = !isUnlimited;
+  const isUnlimited = isDayPassTariff(tariff as any);
+  const isTravel = !tariff.tariff_type?.startsWith('unlimited') && tariff.data_gb !== 0;
   const demo = useThemeDemo();
   const promo = orderType === 'top_up' ? demo?.activeTopupPromo : demo?.activePromo;
 

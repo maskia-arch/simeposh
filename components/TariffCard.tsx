@@ -11,8 +11,8 @@ import { useTranslation } from '@/lib/i18n';
 import { CountryFlag } from '@/components/CountryFlag';
 import { Price } from '@/components/Price';
 import { useCart } from '@/components/CartProvider';
-import { displayCountryName, coverageLabel, getTariffOperators, bestNetworkType, isoName, cleanTariffName, getTariffSpecialFeatures, isPremiumTariff, isNonHkIpTariff, getTariffBreakoutIp, formatIpChipLabel, formatIpFullList, isTurkeyTariff, getReloadabilityInfo, type TariffSpecialFeature } from '@/lib/tariff-display';
-import { PlaneIcon, InfinityIcon, EcoIcon, BoltIcon, NetworkIcon, TagIcon, InfoIcon, TravelGlobeIcon, TravelPremiumGlobeIcon, ShieldIcon, GlobeIcon } from '@/components/Icons';
+import { displayCountryName, coverageLabel, getTariffOperators, bestNetworkType, isoName, cleanTariffName, getTariffSpecialFeatures, isPremiumTariff, isNonHkIpTariff, getTariffBreakoutIp, formatIpChipLabel, formatIpFullList, isTurkeyTariff, getReloadabilityInfo, isRealUnlimitedTariff, isFixedDurationUnlimitedTariff, isDayPassTariff, type TariffSpecialFeature } from '@/lib/tariff-display';
+import { PlaneIcon, InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, NetworkIcon, TagIcon, InfoIcon, TravelGlobeIcon, TravelPremiumGlobeIcon, ShieldIcon, GlobeIcon } from '@/components/Icons';
 import { useThemeDemo } from '@/lib/theme-demo-context';
 import { calculatePromoPriceCents } from '@/lib/promo-calculator';
 
@@ -24,11 +24,12 @@ const NET_COLOR: Record<string, string> = {
   '3G': 'bg-slate-100 text-slate-600',
 };
 
-const TYPE_BADGE: Record<string, { icon: React.ReactNode; labelKey: 'badge_travel'|'badge_eco'|'badge_pro'; cls: string; descKey: 'type_travel_desc'|'type_eco_desc'|'type_pro_desc' }> = {
+const TYPE_BADGE: Record<string, { icon: React.ReactNode; labelKey: 'badge_travel'|'badge_eco'|'badge_pro'|'badge_real_unlimited'; cls: string; descKey: 'type_travel_desc'|'type_eco_desc'|'type_pro_desc'|'type_real_desc' }> = {
   travel:          { icon: <TravelGlobeIcon size={13} className="currentColor" />, labelKey: 'badge_travel', descKey: 'type_travel_desc', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
   travel_standard: { icon: <TravelGlobeIcon size={13} className="currentColor" />, labelKey: 'badge_travel', descKey: 'type_travel_desc', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
   unlimited_eco:   { icon: <EcoIcon size={12} />, labelKey: 'badge_eco',    descKey: 'type_eco_desc',    cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   unlimited_pro:   { icon: <BoltIcon size={12} className="currentColor" />, labelKey: 'badge_pro',    descKey: 'type_pro_desc',    cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+  unlimited_real:  { icon: <RealUnlimitedIcon size={13} className="text-amber-300" />, labelKey: 'badge_real_unlimited', descKey: 'type_real_desc', cls: 'bg-gradient-to-r from-slate-900 to-indigo-900 text-amber-300 border-amber-400/60 shadow-xs' },
 };
 
 interface TariffCardProps {
@@ -53,6 +54,10 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
   const ipChipLabel = formatIpChipLabel(tariff.ip_countries, breakoutIp);
   const ipFullList  = formatIpFullList(tariff.ip_countries, breakoutIp);
   const isUnlimited = tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0;
+  const isReal      = isRealUnlimitedTariff(tariff);
+  const isFixedUnl  = isFixedDurationUnlimitedTariff(tariff);
+  const isDayPass   = isDayPassTariff(tariff);
+  const is10Mbps    = !isReal && isFixedUnl && ((tariff.speed_kbps ?? 0) >= 10000 || (tariff.name ?? '').toLowerCase().includes('10mbps'));
   const isTravel    = !isUnlimited;
   const badge       = tariff.tariff_type ? TYPE_BADGE[tariff.tariff_type] : null;
   const ops         = getTariffOperators(tariff, 4);
@@ -115,14 +120,17 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
       className={`group relative flex flex-col rounded-2xl bg-white shadow-sm transition-all duration-200 hover:shadow-md overflow-hidden ${
         isRecommended
           ? 'border-2 border-brand-500 shadow-md ring-2 ring-brand-100/80 hover:border-brand-600'
-          : isPremium && isTravel
-            ? 'border-2 border-orange-400 hover:border-orange-500 shadow-sm'
-            : 'border border-slate-200 hover:border-brand-300'
+          : isReal
+            ? 'border-2 border-indigo-500/80 hover:border-amber-500 shadow-md ring-1 ring-amber-300/50'
+            : isPremium && isTravel
+              ? 'border-2 border-orange-400 hover:border-orange-500 shadow-sm'
+              : 'border border-slate-200 hover:border-brand-300'
       }`}
     >
       {/* ── Type colour strip ── */}
       <div className={`h-1.5 w-full ${
         isRecommended ? 'bg-gradient-to-r from-brand-600 via-sky-500 to-brand-500' :
+        isReal ? 'bg-gradient-to-r from-slate-900 via-indigo-600 to-amber-400' :
         tariff.tariff_type === 'unlimited_pro' ? 'bg-gradient-to-r from-violet-500 to-purple-400' :
         tariff.tariff_type === 'unlimited_eco' ? 'bg-gradient-to-r from-emerald-500 to-teal-400' :
         isPremium ? 'bg-gradient-to-r from-amber-500 via-orange-400 to-amber-600' :
@@ -151,7 +159,7 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
                     {cardTitle}
                   </p>
                   <p style={{ color: demo?.activeTheme?.isDark ? '#a1a1aa' : undefined }} className="text-xs text-slate-500 font-medium leading-tight mt-0.5">
-                    {tariff.tariff_type === 'unlimited_eco' ? 'Unlimited Eco' : tariff.tariff_type === 'unlimited_pro' ? 'Unlimited Pro' : 'Unlimited'}
+                    {isReal ? 'Real Unlimited' : is10Mbps ? 'Unlimited Pro · 10 Mbps' : tariff.tariff_type === 'unlimited_eco' ? 'Unlimited Eco' : tariff.tariff_type === 'unlimited_pro' ? 'Unlimited Pro' : 'Unlimited'}
                   </p>
                 </>
               )}
@@ -328,7 +336,15 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
               {isUnlimited ? '∞' : formatGb(tariff.data_gb)}
             </p>
             <p className="text-xs text-slate-600 font-medium mt-0.5">{t('card_data')}</p>
-            {isUnlimited && tariff.data_gb && Number(tariff.data_gb) > 0 && (
+            {isReal ? (
+              <p className="text-xs text-indigo-700 font-semibold">
+                {t('card_speed_real')}
+              </p>
+            ) : is10Mbps ? (
+              <p className="text-xs text-violet-700 font-semibold">
+                {t('card_speed_10mbps')}
+              </p>
+            ) : isDayPass && tariff.data_gb && Number(tariff.data_gb) > 0 && Number(tariff.data_gb) < 999 ? (
               <p
                 style={{
                   color: demo?.activeTheme?.accentTextColor || demo?.activeTheme?.accentColor || undefined,
@@ -337,7 +353,7 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
               >
                 {formatGb(tariff.data_gb)} {t('unit_per_day')}
               </p>
-            )}
+            ) : null}
           </div>
           <div className="rounded-xl bg-slate-50 px-3 py-2.5 text-center">
             <p className="text-lg font-bold text-slate-700 leading-tight">
@@ -348,16 +364,36 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
         </div>
 
         {/* ── Speed note ── */}
-        {tariff.tariff_type === 'unlimited_eco' && (
+        {isReal && (
+          <p className="mb-2 flex items-center justify-between gap-1.5 text-xs text-amber-200 bg-gradient-to-r from-slate-900 to-indigo-900 rounded-lg px-2.5 py-1.5 leading-tight font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <RealUnlimitedIcon size={14} className="text-amber-300" />
+              <span>{t('cfg_after_limit_real')}</span>
+            </span>
+            {tariff.hotspot_gb && (
+              <span className="text-[11px] font-medium text-indigo-100 shrink-0">
+                {t('cfg_hotspot_total', { gb: tariff.hotspot_gb })}
+              </span>
+            )}
+          </p>
+        )}
+        {!isReal && tariff.tariff_type === 'unlimited_eco' && (
           <p className="mb-2 flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 rounded-lg px-2.5 py-1 leading-tight">
             <EcoIcon size={14} />
             <span>{t('cfg_after_limit_eco' as any) || (isDe ? 'Nach Limit: 512 kbps' : 'After limit: 512 kbps')}</span>
           </p>
         )}
-        {tariff.tariff_type === 'unlimited_pro' && (
-          <p className="mb-2 flex items-center gap-1 text-xs text-violet-700 bg-violet-50 rounded-lg px-2.5 py-1 leading-tight">
-            <BoltIcon size={12} className="text-violet-700" />
-            <span>{t('cfg_after_limit_pro' as any) || (isDe ? 'Nach Limit: ≥ 1 Mbps' : 'After limit: ≥ 1 Mbps')}</span>
+        {!isReal && tariff.tariff_type === 'unlimited_pro' && (
+          <p className="mb-2 flex items-center justify-between gap-1.5 text-xs text-violet-700 bg-violet-50 rounded-lg px-2.5 py-1 leading-tight">
+            <span className="inline-flex items-center gap-1">
+              <BoltIcon size={12} className="text-violet-700" />
+              <span>{is10Mbps ? t('card_speed_10mbps') : (t('cfg_after_limit_pro' as any) || (isDe ? 'Nach Limit: ≥ 1 Mbps' : 'After limit: ≥ 1 Mbps'))}</span>
+            </span>
+            {is10Mbps && tariff.hotspot_gb && (
+              <span className="text-[11px] font-medium text-violet-600 shrink-0">
+                {t('cfg_hotspot_total', { gb: tariff.hotspot_gb })}
+              </span>
+            )}
           </p>
         )}
 
@@ -423,7 +459,7 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
           <div
             className="flex flex-col"
             aria-label={
-              isUnlimited
+              isDayPass
                 ? `${formatCurrencyEuro(displayPriceEur, locale)} ${getPerDayAriaUnit(locale)}`
                 : undefined
             }
@@ -443,12 +479,17 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
                   {promoBadge}
                 </span>
               )}
-              {isUnlimited && (
+              {isDayPass && (
                 <span className="text-xs font-semibold text-slate-500">
                   {t('unit_per_day')}
                 </span>
               )}
             </div>
+            {isFixedUnl && tariff.validity_days > 0 && (
+              <span className="text-[11px] text-slate-500 font-medium leading-none mt-0.5">
+                ~ {formatCurrencyEuro(displayPriceEur / tariff.validity_days, locale)} {t('unit_per_day')}
+              </span>
+            )}
           </div>
           {onDetail && (
             <Link

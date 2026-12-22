@@ -111,10 +111,14 @@ export interface PublicTariff {
   sale_price_eur:       number;
   customer_price_eur?:  number;
   regular_price_eur?:   number;
-  tariff_type:          'travel_standard' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro' | string | null;
+  tariff_type:          'travel_standard' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro' | 'unlimited_real' | string | null;
   speed_kbps:           number | null;
   label:                string | null;
   is_top_up_eligible:   boolean | null;
+  /** True for standalone fixed-duration unlimited plans (dataType=1, e.g. Real Unlimited & 10Mbps) */
+  is_fixed_unlimited?:  boolean;
+  /** Total hotspot data quota in GB for the entire plan duration (from descriptionList, when specified) */
+  hotspot_gb?:          number | null;
 
   // Serverseitig sauber aufbereitete Felder (ersetzen raw_data vollständig, einheitlich snake_case):
   operators:            TariffOperator[];
@@ -267,6 +271,27 @@ export function extractServerReloadability(row: any): { isReloadable: boolean; t
 }
 
 /**
+ * Server-side helper: Extract total hotspot data quota in GB from supplier descriptionList.
+ * Example: "Hotspot data limited to 9 GB in total for the entire plan duration." -> 9
+ */
+function extractHotspotQuotaGb(row: any): number | null {
+  const list = row?.raw_data?.descriptionList ?? row?.description_list;
+  if (!Array.isArray(list)) return null;
+  for (const item of list) {
+    const title = String(item?.title ?? '');
+    const content = String(item?.content ?? '');
+    if (/hotspot/i.test(title) || /hotspot data/i.test(content)) {
+      const m = content.match(/(\d+(?:\.\d+)?)\s*gb/i);
+      if (m) {
+        const val = parseFloat(m[1]);
+        if (Number.isFinite(val) && val > 0) return val;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Maps a database row or supplier package to a strictly whitelisted PublicTariff.
  *
  * RULES:
@@ -304,6 +329,19 @@ export function toPublicTariff(row: any): PublicTariff {
     ? String(rawActiveType) === '2'
     : row.activates_on_arrival === true;
 
+  const normalizedType = row.tariff_type && row.tariff_type !== 'travel' ? String(row.tariff_type) : 'travel_standard';
+  const rawDt = row.raw_data_type ?? row.raw_data?.dataType ?? row.dataType;
+  const numericGb = row.data_gb !== null && row.data_gb !== undefined ? Number(row.data_gb) : null;
+  const lowerName = String(row.name ?? '').toLowerCase();
+  const isFixedUnlimited =
+    normalizedType === 'unlimited_real' ||
+    (normalizedType.startsWith('unlimited') && (
+      String(rawDt ?? '') === '1' ||
+      (numericGb !== null && Number.isFinite(numericGb) && numericGb >= 999) ||
+      /no[-_\s]?throttl|unthrottled|\b10\s*mbps\b/.test(lowerName)
+    ));
+  const hotspotGb = extractHotspotQuotaGb(row);
+
   return {
     id:                   String(row.id ?? ''),
     slug:                 String(row.slug ?? (row.package_code ? String(row.package_code).toLowerCase() : '')),
@@ -315,14 +353,16 @@ export function toPublicTariff(row: any): PublicTariff {
     region:               row.region ? String(row.region) : null,
     flag_emoji:           row.flag_emoji ? String(row.flag_emoji) : null,
     location_codes:       locationCodes,
-    data_gb:              row.data_gb !== null && row.data_gb !== undefined ? Number(row.data_gb) : null,
+    data_gb:              numericGb,
     validity_days:        Math.max(1, Number(row.validity_days ?? row.duration ?? 1)),
     sale_price_eur:       Number(row.sale_price_eur ?? 0),
     customer_price_eur:   typeof row.customer_price_eur === 'number' ? row.customer_price_eur : undefined,
-    tariff_type:          row.tariff_type && row.tariff_type !== 'travel' ? String(row.tariff_type) : 'travel_standard',
+    tariff_type:          normalizedType,
     speed_kbps:           row.speed_kbps !== null && row.speed_kbps !== undefined ? Number(row.speed_kbps) : null,
     label:                row.label ? String(row.label) : null,
     is_top_up_eligible:   reload.isReloadable,
+    is_fixed_unlimited:   isFixedUnlimited,
+    hotspot_gb:           hotspotGb,
 
     // Derived whitelisted fields (strictly snake_case)
     operators:            ops,

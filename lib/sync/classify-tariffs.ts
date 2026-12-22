@@ -12,7 +12,7 @@ function isLocalIp(cc: string, name: string, code: string): boolean {
 
 /**
  * Classifies all active tariffs according to Fix 5 Rules:
- * 1. Unlimited tariffs are ALWAYS unlimited_eco or unlimited_pro and NEVER premium (is_premium = false).
+ * 1. Unlimited tariffs are ALWAYS unlimited_eco, unlimited_pro, or unlimited_real and NEVER premium (is_premium = false).
  * 2. Travel tariffs (data_gb > 0, tariff_type NOT LIKE 'unlimited%'):
  *    Grouped by true region AND location coverage count:
  *    COALESCE(NULLIF(region, ''), country_code), COALESCE(array_length(location_codes, 1), 1), data_gb, validity_days

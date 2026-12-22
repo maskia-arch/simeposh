@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import NotFound from '@/app/not-found';
 import { getDestinationBySlug, getCountryTariffs } from '@/lib/destinations';
-import { displayCountryName } from '@/lib/tariff-display';
+import { displayCountryName, isDayPassTariff, isRealUnlimitedTariff, isFixedDurationUnlimitedTariff } from '@/lib/tariff-display';
 import { getServerLocale, getServerT } from '@/lib/i18n/server';
 import { buildAlternates, BASE_URL, getOgLocale, getOgLocaleAlternates } from '@/lib/seo';
 import { formatCurrencyEuro } from '@/lib/currency';
@@ -45,13 +45,15 @@ export async function generateMetadata({ params }: UnlimitedPageProps): Promise<
     }
     const oneDayPrices = await Promise.all(
       unlimited.map((t) =>
-        getDayPassPrice(
-          {
-            sale_price_eur: t.sale_price_eur,
-            validity_days: t.validity_days || 1,
-          },
-          1
-        )
+        isDayPassTariff(t)
+          ? getDayPassPrice(
+              {
+                sale_price_eur: t.sale_price_eur,
+                validity_days: t.validity_days || 1,
+              },
+              1
+            )
+          : Promise.resolve(t.sale_price_eur / Math.max(1, t.validity_days || 1))
       )
     );
     minPrice = Math.min(...oneDayPrices);
@@ -133,8 +135,14 @@ export default async function UnlimitedCountryPage({ params }: UnlimitedPageProp
     permanentRedirect(`${prefix}/esim/${destination.slug}`);
   }
 
-  // Sanitize package names so raw provider strings like "Germany 1GB/Day" are displayed cleanly as "Unlimited Eco" or "Unlimited Pro"
+  // Sanitize package names so raw provider strings are displayed cleanly per tier
   const unlimitedTariffs = rawUnlimitedTariffs.map((t) => {
+    if (isRealUnlimitedTariff(t)) {
+      return { ...t, name: 'Real Unlimited' };
+    }
+    if (isFixedDurationUnlimitedTariff(t)) {
+      return { ...t, name: 'Unlimited Pro · 10 Mbps' };
+    }
     const isEco = t.tariff_type === 'unlimited_eco' || (t.data_gb !== null && t.data_gb <= 1);
     const cleanName = isEco ? 'Unlimited Eco' : 'Unlimited Pro';
     return {
@@ -150,9 +158,10 @@ export default async function UnlimitedCountryPage({ params }: UnlimitedPageProp
 
   const baseUrl = BASE_URL;
 
-  // Precompute price tables server-side (1-365 days, client-safe tiers, better deal hints)
+  // Precompute price tables server-side ONLY for configurable DayPass plans (1-365 days)
   const priceTables: Record<string, UnlimitedPriceTable> = {};
   for (const t of unlimitedTariffs) {
+    if (!isDayPassTariff(t)) continue;
     priceTables[t.package_code] = await getUnlimitedPriceTable(
       {
         sale_price_eur: t.sale_price_eur,
@@ -163,13 +172,17 @@ export default async function UnlimitedCountryPage({ params }: UnlimitedPageProp
     );
   }
 
-  const oneDayPrices = unlimitedTariffs.map(
-    (t) => priceTables[t.package_code]?.days[1]?.priceEur ?? t.sale_price_eur
+  const oneDayPrices = unlimitedTariffs.map((t) =>
+    isDayPassTariff(t)
+      ? (priceTables[t.package_code]?.days[1]?.priceEur ?? t.sale_price_eur)
+      : t.sale_price_eur
   );
   const minPrice = Math.min(...oneDayPrices);
   const maxPrice = Math.max(...oneDayPrices);
-  const perDayPrices = unlimitedTariffs.map(
-    (t) => priceTables[t.package_code]?.frontPricePerDay ?? (t.sale_price_eur / Math.max(1, t.validity_days || 1))
+  const perDayPrices = unlimitedTariffs.map((t) =>
+    isDayPassTariff(t)
+      ? (priceTables[t.package_code]?.frontPricePerDay ?? (t.sale_price_eur / Math.max(1, t.validity_days || 1)))
+      : (t.sale_price_eur / Math.max(1, t.validity_days || 1))
   );
   const minPerDay = Math.min(...perDayPrices);
 

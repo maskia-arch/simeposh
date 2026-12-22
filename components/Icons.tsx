@@ -69,6 +69,23 @@ export const InfinityIcon: React.FC<IconProps> = ({ size = 20, className = 'text
   </svg>
 );
 
+// 3a. Real Unlimited Icon (infinity with crisp star/spark accent for unthrottled 5G plans)
+export const RealUnlimitedIcon: React.FC<IconProps> = ({ size = 20, className = 'text-amber-400', ...props }) => (
+  <svg width={size} height={size} fill="none" viewBox="0 0 24 24" className={`${className} shrink-0`} {...props}>
+    <path
+      stroke="currentColor"
+      strokeWidth={2.3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M18.178 9.5c4.5 0 4.5 7 0 7-2.4 0-4.2-2.3-6.178-3.5-1.978 1.2-3.778 3.5-6.178 3.5-4.5 0-4.5-7 0-7 2.4 0 4.2 2.3 6.178 3.5 1.978-1.2 3.778-3.5 6.178-3.5z"
+    />
+    <path
+      fill="currentColor"
+      d="M12 2.2l.85 2.15L15 5.2l-2.15.85L12 8.2l-.85-2.15L9 5.2l2.15-.85L12 2.2z"
+    />
+  </svg>
+);
+
 // 3b. Eco Icon for Unlimited Eco (replaces generic/three circles with custom eco badge)
 export const EcoIcon: React.FC<{ size?: number; className?: string; alt?: string }> = ({ size = 20, className = '', alt = 'Unlimited Eco' }) => (
   <img

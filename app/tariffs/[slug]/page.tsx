@@ -230,7 +230,9 @@ export async function generateMetadata({
 
   const country = displayCountryName(tariff, locale);
   let dataLabel = formatGb(tariff.data_gb);
-  if (tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0) {
+  if (tariff.tariff_type === 'unlimited_real') {
+    dataLabel = 'Real Unlimited';
+  } else if (tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0) {
     const localizedFullName = formatLocalizedTariffName(tariff.name, country, tariff.country_name, locale);
     if (localizedFullName.includes(' · ')) {
       dataLabel = localizedFullName.split(' · ').slice(1).join(' · ');
@@ -341,7 +343,9 @@ export default async function TariffDetailPage({
 
   const countryLabel = displayCountryName(tariff, locale);
   let dataLabel = formatGb(tariff.data_gb);
-  if (tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0) {
+  if (tariff.tariff_type === 'unlimited_real') {
+    dataLabel = 'Real Unlimited';
+  } else if (tariff.tariff_type?.startsWith('unlimited') || tariff.data_gb === 0) {
     const localizedFullName = formatLocalizedTariffName(tariff.name, countryLabel, tariff.country_name, locale);
     if (localizedFullName.includes(' · ')) {
       dataLabel = localizedFullName.split(' · ').slice(1).join(' · ');

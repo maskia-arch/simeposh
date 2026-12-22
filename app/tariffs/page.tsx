@@ -49,6 +49,8 @@ async function getTariffs(): Promise<PublicTariff[]> {
                flag_emoji, location_codes, data_gb, validity_days, sale_price_eur, tariff_type,
                speed_kbps, label, is_top_up_eligible, is_premium, breakout_ip, ip_countries, active_type,
                support_top_up_type, premium_diff_chip,
+               raw_data->>'dataType' AS raw_data_type,
+               raw_data->'descriptionList' AS description_list,
                COALESCE(raw_data->'operatorList', '[]'::jsonb) AS operator_list
         FROM tariffs
         WHERE is_active = true AND hidden_reason IS NULL
@@ -59,7 +61,7 @@ async function getTariffs(): Promise<PublicTariff[]> {
       const all: PublicTariff[] = [];
       for (const row of rows) {
         const t = toPublicTariff(row);
-        const regularPriceEur = (t.tariff_type?.startsWith('unlimited') || t.data_gb === 0)
+        const regularPriceEur = (!t.is_fixed_unlimited && (t.tariff_type?.startsWith('unlimited') || t.data_gb === 0))
           ? await getTariffMinCustomerPrice(row)
           : t.sale_price_eur;
 
@@ -132,7 +134,7 @@ export default async function TariffsPage({
       sale_price_eur: t.sale_price_eur,
       customer_price_eur: t.customer_price_eur,
       tariff_type: t.tariff_type,
-      speed_kbps: null,
+      speed_kbps: t.speed_kbps,
       label: t.label,
       is_top_up_eligible: t.is_top_up_eligible,
       operators: (t.operators || []).slice(0, 4),
@@ -147,6 +149,8 @@ export default async function TariffsPage({
       breakout_ip: t.breakout_ip ?? null,
       ip_countries: t.ip_countries ?? null,
       premium_diff_chip: t.premium_diff_chip ?? null,
+      is_fixed_unlimited: t.is_fixed_unlimited,
+      hotspot_gb: t.hotspot_gb ?? null,
     };
   });
   const initialCategory = params.category ?? (params.tab === 'unlimited' ? 'unlimited_eco' : params.tab);

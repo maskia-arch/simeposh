@@ -302,7 +302,7 @@ export async function runSync(syncId = new Date().toISOString()): Promise<SyncRe
       const volumeBytes   = getVolumeBytes(pkg);
       const dataGb        = volumeBytes > 0 ? bytesToGb(volumeBytes) : null;
       const rawTariffType = detectTariffType(pkg);
-      const tariffType: 'travel_standard' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro' =
+      const tariffType: 'travel_standard' | 'travel_premium' | 'unlimited_eco' | 'unlimited_pro' | 'unlimited_real' =
         rawTariffType === ('travel' as any) || !rawTariffType
           ? 'travel_standard'
           : rawTariffType;
@@ -390,14 +390,24 @@ export async function runSync(syncId = new Date().toISOString()): Promise<SyncRe
       const slug = pkg.slug || slugify(pkg.packageCode);
 
       let speedKbps: number | null = null;
-      if (typeof pkg.speed === 'number') {
-        speedKbps = pkg.speed;
-      } else if (typeof pkg.speed === 'string') {
-        const m = pkg.speed.match(/(\d+(?:\.\d+)?)\s*(k|m)?bps?/i);
-        if (m) {
-          const val  = parseFloat(m[1]);
-          const unit = (m[2] ?? '').toLowerCase();
-          speedKbps  = unit === 'm' ? Math.round(val * 1000) : Math.round(val);
+      if (tariffType !== 'unlimited_real') {
+        if (typeof pkg.speed === 'number') {
+          speedKbps = pkg.speed;
+        } else if (typeof pkg.speed === 'string') {
+          const m = pkg.speed.match(/(\d+(?:\.\d+)?)\s*(k|m)?bps?/i);
+          if (m) {
+            const val  = parseFloat(m[1]);
+            const unit = (m[2] ?? '').toLowerCase();
+            speedKbps  = unit === 'm' ? Math.round(val * 1000) : Math.round(val);
+          }
+        }
+        if (speedKbps === null && typeof pkg.name === 'string') {
+          const nm = pkg.name.match(/(\d+(?:\.\d+)?)\s*(k|m)bps/i);
+          if (nm) {
+            const val  = parseFloat(nm[1]);
+            const unit = (nm[2] ?? '').toLowerCase();
+            speedKbps  = unit === 'm' ? Math.round(val * 1000) : Math.round(val);
+          }
         }
       }
 
@@ -423,9 +433,17 @@ export async function runSync(syncId = new Date().toISOString()): Promise<SyncRe
       }
       const ipCountries = parsedIpCountries.length > 0 ? parsedIpCountries : null;
       const breakoutIp = parsedIpCountries.length > 0 ? parsedIpCountries.join(' / ') : null;
-      const isDayPass = tariffType.startsWith('unlimited') || pkg.dataType === 2;
+      const isFixedDurationUnlimited =
+        tariffType === 'unlimited_real' ||
+        (tariffType.startsWith('unlimited') &&
+          (pkg.dataType === 1 || (dataGb !== null && dataGb >= 999)));
+      const isDayPass =
+        !isFixedDurationUnlimited &&
+        (tariffType.startsWith('unlimited') || pkg.dataType === 2);
       let discountRuleCode = (pkg as any).discountRuleCode ? String((pkg as any).discountRuleCode).trim() : null;
-      if (isDayPass) {
+      if (isFixedDurationUnlimited) {
+        discountRuleCode = null;
+      } else if (isDayPass) {
         if (discountRuleCode) {
           dayPassWithCode++;
         } else if (configuredDefaultRule) {

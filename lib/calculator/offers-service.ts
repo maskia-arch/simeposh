@@ -401,6 +401,15 @@ export async function getCalculatorOffers(params: {
     if (!packageCode) continue;
 
     const rawType = String(row.tariff_type ?? '').trim().toLowerCase();
+    const rawDataType = String(row.raw_data?.dataType ?? '');
+    const numericGb = row.data_gb !== null && row.data_gb !== undefined ? Number(row.data_gb) : null;
+    const isFixedDurationUnlimited =
+      rawType === 'unlimited_real' ||
+      (rawType.startsWith('unlimited') && (rawDataType === '1' || (numericGb !== null && numericGb >= 999)));
+
+    // Skip fixed-duration unlimited plans (e.g. Real Unlimited / 10Mbps) from DayPass multiplier pricing
+    if (isFixedDurationUnlimited) continue;
+
     const isUnlimited =
       rawType === 'unlimited_eco' ||
       rawType === 'unlimited_pro' ||

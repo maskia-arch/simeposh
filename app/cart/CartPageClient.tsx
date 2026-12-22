@@ -13,7 +13,7 @@ import { displayCountryName, coverageLabel, isPremiumTariff } from '@/lib/tariff
 import { useTranslation } from '@/lib/i18n';
 import { formatDaysWithUnit } from '@/lib/i18n/plural';
 import { formatCurrencyEuro } from '@/lib/currency';
-import { PlaneIcon, InfinityIcon, EcoIcon, BoltIcon, CartIcon, GlobeIcon, TrashIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
+import { PlaneIcon, InfinityIcon, RealUnlimitedIcon, EcoIcon, BoltIcon, CartIcon, GlobeIcon, TrashIcon, TravelGlobeIcon, TravelPremiumGlobeIcon } from '@/components/Icons';
 
 const TYPE_BADGE: Record<string, { icon: React.ReactNode; label: string }> = {
   travel:          { icon: <TravelGlobeIcon size={13} className="currentColor text-sky-600" />, label: 'Travel Standard' },
@@ -21,6 +21,7 @@ const TYPE_BADGE: Record<string, { icon: React.ReactNode; label: string }> = {
   travel_premium:  { icon: <TravelPremiumGlobeIcon size={13} className="text-amber-800" />, label: 'Travel Premium' },
   unlimited_eco:   { icon: <EcoIcon size={12} />, label: 'Unlimited Eco' },
   unlimited_pro:   { icon: <BoltIcon size={12} className="currentColor" />, label: 'Unlimited Pro' },
+  unlimited_real:  { icon: <RealUnlimitedIcon size={13} className="text-amber-500" />, label: 'Real Unlimited' },
 };
 
 export function CartPageClient({
@@ -227,16 +228,16 @@ export function CartPageClient({
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-12">
+    <div className="mx-auto max-w-5xl px-4 py-12">
       {renderCancelledBanner()}
       <h1 className="mb-6 text-3xl font-bold text-slate-900 flex items-center gap-2">
         <CartIcon size={28} className="text-slate-900" />
         <span>{t('cart_title')}</span>
       </h1>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* Items */}
-        <div className="space-y-3 lg:col-span-2">
+        <div className="space-y-3 min-w-0">
           {items.map((i) => {
             const isPremium = Boolean(i.isPremium || i.tariffType === 'travel_premium');
             const badge = isPremium && (!i.tariffType || i.tariffType === 'travel')
