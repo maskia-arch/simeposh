@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslation } from '@/lib/i18n';
 import { formatDurationWithUnit } from '@/lib/i18n/plural';
 import { NetworkIcon } from '@/components/Icons';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget, getLatestTurnstileToken } from '@/components/TurnstileWidget';
 
 export default function ForgotPasswordPage() {
   const { locale, t } = useTranslation();
@@ -44,12 +44,13 @@ export default function ForgotPasswordPage() {
       setLoading(true);
       setCaptchaError('');
       try {
+      const effectiveToken = turnstileToken || getLatestTurnstileToken('forgot-turnstile-box');
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
-          turnstileToken: turnstileToken || undefined,
+          turnstileToken: effectiveToken || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -138,7 +139,9 @@ export default function ForgotPasswordPage() {
             </div>
 
             <TurnstileWidget
+              id="forgot-turnstile-box"
               action="forgot_password"
+              locale={locale}
               onVerify={(tok) => {
                 setTurnstileToken(tok);
                 if (tok) setCaptchaError('');

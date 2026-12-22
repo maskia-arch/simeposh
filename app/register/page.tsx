@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/lib/i18n';
 import type { TranslationKeys } from '@/lib/i18n';
 import { MailIcon, NetworkIcon, EyeIcon, EyeOffIcon, ShieldIcon } from '@/components/Icons';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget, getLatestTurnstileToken } from '@/components/TurnstileWidget';
 
 interface PasswordRule {
   id:    string;
@@ -56,6 +56,7 @@ export default function RegisterPage() {
     setLoading(true);
     setError('');
 
+    const effectiveToken = turnstileToken || getLatestTurnstileToken('register-turnstile-box');
     const cleanEmail = email.trim().toLowerCase();
     const { error } = await supabase.auth.signUp({
       email: cleanEmail,
@@ -63,7 +64,7 @@ export default function RegisterPage() {
       options: {
         emailRedirectTo: `${location.origin}/auth/callback`,
         data: {
-          turnstileToken: turnstileToken || undefined,
+          turnstileToken: effectiveToken || undefined,
           website: honeypot || undefined,
         },
       },
@@ -211,8 +212,12 @@ export default function RegisterPage() {
           />
 
           <TurnstileWidget
+            id="register-turnstile-box"
             action="register"
-            onVerify={setTurnstileToken}
+            onVerify={(tok) => {
+              setTurnstileToken(tok);
+              if (tok) setError('');
+            }}
             resetKey={captchaResetKey}
             className="flex justify-center"
           />

@@ -9,7 +9,7 @@ import { useCart } from '@/components/CartProvider';
 import { formatCurrencyEuro } from '@/lib/currency';
 import { formatDaysWithUnit } from '@/lib/i18n/plural';
 import { formatFullCheckoutTariffName, formatLocalizedTariffName, displayCountryName } from '@/lib/tariff-display';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget, getLatestTurnstileToken } from '@/components/TurnstileWidget';
 
 interface CoinOption {
   code: string; name: string; surchargePct: number; surchargeFixedEur: number; confirmations: number; minOrderEur?: number;
@@ -307,6 +307,21 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
     if (!validateCheckoutForm()) return;
 
     const effectiveEmail = (user?.email || email || '').trim().toLowerCase();
+    const effectiveTurnstileToken =
+      turnstileToken || getLatestTurnstileToken('checkout-turnstile-box');
+
+    // Check if Turnstile is configured client-side and not solved yet
+    const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
+    if (turnstileEnabled && !effectiveTurnstileToken) {
+      setError(
+        locale === 'de'
+          ? 'Bitte schließe kurz die Sicherheitsprüfung über dem Button ab und versuche es erneut.'
+          : 'Please complete the security check above the button and try again.'
+      );
+      document.getElementById('checkout-turnstile-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     submittingRef.current = true;
     setLoading(coin);
 
@@ -355,7 +370,7 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
           termsVersion: '2026-06',
           newsletterConsent: acceptedNewsletter,
           locale,
-          turnstileToken: turnstileToken || undefined,
+          turnstileToken: effectiveTurnstileToken || undefined,
           website: honeypot || undefined,
         }),
       });
@@ -366,7 +381,13 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
         setCaptchaResetKey((k) => k + 1);
         if (res.status === 422) {
           if (data.field === 'email') {
-            setEmailError?.(t('checkout_email_invalid'));
+            setEmailError?.(
+              data.error === 'INVALID_EMAIL_DOMAIN'
+                ? (locale === 'de'
+                    ? 'Bitte gib eine echte, zustellbare E-Mail-Adresse ein.'
+                    : 'Please enter a valid, deliverable email address.')
+                : t('checkout_email_invalid')
+            );
             document.getElementById('checkout-email')?.focus();
             document.getElementById('checkout-email')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
@@ -377,6 +398,15 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
             document.getElementById('accept-terms-checkout')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
           }
+        }
+        if (res.status === 403 && data.code === 'CAPTCHA_FAILED') {
+          setError(
+            locale === 'de'
+              ? 'Bitte schließe die Sicherheitsprüfung über dem Button ab und klicke erneut auf „Jetzt bezahlen“.'
+              : 'Please complete the security check above the button and click Pay Now again.'
+          );
+          document.getElementById('checkout-turnstile-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
         }
         throw new Error(data.error ?? t('pay_error'));
       }
@@ -710,8 +740,13 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
 
         {!isCashSelected && (
           <TurnstileWidget
+            id="checkout-turnstile-box"
             action="checkout"
-            onVerify={setTurnstileToken}
+            locale={locale}
+            onVerify={(tok) => {
+              setTurnstileToken(tok);
+              if (tok) setError('');
+            }}
             resetKey={captchaResetKey}
             className="flex justify-center"
           />

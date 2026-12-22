@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import { getTicketTranslations } from '@/lib/i18n/ticket-translations';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget, getLatestTurnstileToken } from '@/components/TurnstileWidget';
 
 export interface TicketModalOptions {
   invoiceId?: string;
@@ -190,6 +190,17 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
       return;
     }
 
+    const effectiveToken = turnstileToken || getLatestTurnstileToken('ticket-turnstile-box');
+    const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
+    if (!isEmailLocked && turnstileEnabled && !effectiveToken) {
+      setError(
+        locale === 'de'
+          ? 'Bitte schließe kurz die Sicherheitsprüfung ab und versuche es erneut.'
+          : 'Please complete the security check and try again.'
+      );
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -205,7 +216,7 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
           invoiceId: invoiceId.trim() || undefined,
           iccid: iccid.trim() || undefined,
           attachments,
-          turnstileToken: turnstileToken || undefined,
+          turnstileToken: effectiveToken || undefined,
           website: honeypot || undefined,
         }),
       });
@@ -478,8 +489,13 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
 
               {!isEmailLocked && (
                 <TurnstileWidget
+                  id="ticket-turnstile-box"
                   action="support_ticket"
-                  onVerify={setTurnstileToken}
+                  locale={locale}
+                  onVerify={(tok) => {
+                    setTurnstileToken(tok);
+                    if (tok) setError(null);
+                  }}
                   resetKey={captchaResetKey}
                   className="flex justify-center"
                 />

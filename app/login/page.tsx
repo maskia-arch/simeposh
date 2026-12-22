@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/lib/i18n';
 import { formatDurationWithUnit } from '@/lib/i18n/plural';
 import { NetworkIcon, MailIcon, EyeIcon, EyeOffIcon } from '@/components/Icons';
-import { TurnstileWidget } from '@/components/TurnstileWidget';
+import { TurnstileWidget, getLatestTurnstileToken } from '@/components/TurnstileWidget';
 
 function LoginForm() {
   const router       = useRouter();
@@ -129,12 +129,13 @@ function LoginForm() {
     setResendError('');
 
     try {
+      const effectiveToken = resendTurnstileToken || getLatestTurnstileToken('resend-turnstile-box');
       const res = await fetch('/api/auth/resend-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: targetEmail,
-          turnstileToken: resendTurnstileToken || undefined,
+          turnstileToken: effectiveToken || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -199,8 +200,13 @@ function LoginForm() {
                   <p className="text-red-600 font-medium mb-2">{resendError}</p>
                 )}
                 <TurnstileWidget
+                  id="resend-turnstile-box"
                   action="resend_verification"
-                  onVerify={setResendTurnstileToken}
+                  locale={locale}
+                  onVerify={(tok) => {
+                    setResendTurnstileToken(tok);
+                    if (tok) setResendError('');
+                  }}
                   resetKey={resendResetKey}
                   className="flex justify-center mb-2"
                 />
