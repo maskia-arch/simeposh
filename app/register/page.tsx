@@ -43,6 +43,7 @@ export default function RegisterPage() {
   const [error,    setError]    = useState('');
   const [success,  setSuccess]  = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [honeypot, setHoneypot] = useState('');
 
   const rules    = useMemo(() => PASSWORD_RULES.map((r) => ({ ...r, passed: r.test(password) })), [password]);
@@ -70,6 +71,7 @@ export default function RegisterPage() {
 
     if (error) {
       setError(error.message);
+      setCaptchaResetKey((k) => k + 1);
       setLoading(false);
       return;
     }
@@ -211,6 +213,7 @@ export default function RegisterPage() {
           <TurnstileWidget
             action="register"
             onVerify={setTurnstileToken}
+            resetKey={captchaResetKey}
             className="flex justify-center"
           />
 

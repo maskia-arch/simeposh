@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useTranslation } from '@/lib/i18n';
 import { formatDurationWithUnit } from '@/lib/i18n/plural';
 import { NetworkIcon, MailIcon, EyeIcon, EyeOffIcon } from '@/components/Icons';
+import { TurnstileWidget } from '@/components/TurnstileWidget';
 
 function LoginForm() {
   const router       = useRouter();
@@ -36,6 +37,8 @@ function LoginForm() {
   const [resending,        setResending]        = useState(false);
   const [resendSuccess,    setResendSuccess]    = useState('');
   const [resendError,      setResendError]      = useState('');
+  const [resendTurnstileToken, setResendTurnstileToken] = useState('');
+  const [resendResetKey,   setResendResetKey]   = useState(0);
 
   // 429 Rate Limiting State (handles both API JSON 429 and Cloudflare HTML 429)
   const [isRateLimited,    setIsRateLimited]    = useState(false);
@@ -129,11 +132,15 @@ function LoginForm() {
       const res = await fetch('/api/auth/resend-verification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail }),
+        body: JSON.stringify({
+          email: targetEmail,
+          turnstileToken: resendTurnstileToken || undefined,
+        }),
       });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
+        setResendResetKey((k) => k + 1);
         if (res.status === 429) {
           const wait = data.retryAfter || 30;
           setIsRateLimited(true);
@@ -191,6 +198,12 @@ function LoginForm() {
                 {resendError && (
                   <p className="text-red-600 font-medium mb-2">{resendError}</p>
                 )}
+                <TurnstileWidget
+                  action="resend_verification"
+                  onVerify={setResendTurnstileToken}
+                  resetKey={resendResetKey}
+                  className="flex justify-center mb-2"
+                />
                 <button
                   type="button"
                   onClick={handleResendEmail}

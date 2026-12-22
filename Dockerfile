@@ -15,9 +15,11 @@ COPY . .
 # Declare build arguments for NEXT_PUBLIC_ variables
 # These will be baked into the client bundle at build-time.
 ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 
 # Set them as env variables for the build process
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 
 # Disable Next.js telemetry during build
 ENV NEXT_TELEMETRY_DISABLED=1

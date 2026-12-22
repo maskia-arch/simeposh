@@ -41,6 +41,7 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [createdTicket, setCreatedTicket] = useState<{ id: string; ticket_number: string } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [honeypot, setHoneypot] = useState('');
 
   // Focus management, focus trap & Esc listener
@@ -212,6 +213,7 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
       const data = await res.json();
 
       if (!res.ok || data.error) {
+        setCaptchaResetKey((k) => k + 1);
         throw new Error(data.error || 'Erstellen fehlgeschlagen');
       }
 
@@ -478,6 +480,7 @@ export function TicketModal({ isOpen, onClose, options }: TicketModalProps) {
                 <TurnstileWidget
                   action="support_ticket"
                   onVerify={setTurnstileToken}
+                  resetKey={captchaResetKey}
                   className="flex justify-center"
                 />
               )}

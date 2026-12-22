@@ -210,7 +210,8 @@ let turnstileNoticeLogged = false;
  */
 export async function verifyTurnstileToken(
   token: string | null | undefined,
-  remoteIp?: string
+  remoteIp?: string,
+  opts?: { expectedAction?: string }
 ): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) {
@@ -222,9 +223,16 @@ export async function verifyTurnstileToken(
   }
 
   const cleanToken = typeof token === 'string' ? token.trim() : '';
-  if (!cleanToken) {
+  if (!cleanToken || cleanToken.length > 2048) {
     return { ok: false, error: 'CAPTCHA_REQUIRED' };
   }
+
+  const allowedHostnames = new Set(
+    (process.env.TURNSTILE_HOSTNAMES || '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean)
+  );
 
   try {
     const formData = new URLSearchParams();
@@ -238,7 +246,7 @@ export async function verifyTurnstileToken(
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: formData.toString(),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!res.ok) {
@@ -246,10 +254,28 @@ export async function verifyTurnstileToken(
       return { ok: false, error: 'CAPTCHA_VERIFY_FAILED' };
     }
 
-    const data = await res.json() as { success?: boolean; 'error-codes'?: string[] };
+    const data = await res.json() as {
+      success?: boolean;
+      action?: string;
+      hostname?: string;
+      'error-codes'?: string[];
+    };
     if (!data.success) {
       console.warn('[antiAbuse] Turnstile rejected token:', data['error-codes']);
       return { ok: false, error: 'CAPTCHA_INVALID' };
+    }
+
+    if (allowedHostnames.size > 0) {
+      const respHost = String(data.hostname || '').trim().toLowerCase();
+      if (!respHost || !allowedHostnames.has(respHost)) {
+        console.warn(`[antiAbuse] Turnstile hostname mismatch: got "${respHost}"`);
+        return { ok: false, error: 'CAPTCHA_INVALID_HOST' };
+      }
+    }
+
+    if (opts?.expectedAction && data.action && data.action !== opts.expectedAction) {
+      console.warn(`[antiAbuse] Turnstile action mismatch: got "${data.action}", expected "${opts.expectedAction}"`);
+      return { ok: false, error: 'CAPTCHA_INVALID_ACTION' };
     }
 
     return { ok: true };

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslation } from '@/lib/i18n';
 import { formatDurationWithUnit } from '@/lib/i18n/plural';
 import { NetworkIcon } from '@/components/Icons';
+import { TurnstileWidget } from '@/components/TurnstileWidget';
 
 export default function ForgotPasswordPage() {
   const { locale, t } = useTranslation();
@@ -13,6 +14,9 @@ export default function ForgotPasswordPage() {
   const [submitted, setSubmitted] = useState(false);
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [retrySeconds, setRetrySeconds] = useState(0);
+  const [captchaError, setCaptchaError] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
   useEffect(() => {
     if (!isRateLimited || retrySeconds <= 0) {
@@ -37,12 +41,16 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     if (isRateLimited) return;
 
-    setLoading(true);
-    try {
+      setLoading(true);
+      setCaptchaError('');
+      try {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          turnstileToken: turnstileToken || undefined,
+        }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -50,6 +58,14 @@ export default function ForgotPasswordPage() {
         const wait = data.retryAfter || 30;
         setIsRateLimited(true);
         setRetrySeconds(wait);
+        setCaptchaResetKey((k) => k + 1);
+      } else if (res.status === 403) {
+        setCaptchaResetKey((k) => k + 1);
+        setCaptchaError(
+          locale === 'de'
+            ? 'Sicherheitsprüfung fehlgeschlagen. Bitte warte kurz und versuche es erneut.'
+            : 'Security check failed. Please wait a moment and try again.'
+        );
       } else {
         setSubmitted(true);
       }
@@ -120,6 +136,21 @@ export default function ForgotPasswordPage() {
                 <div className="w-full h-full opacity-0 pointer-events-none select-none" aria-hidden="true" />
               )}
             </div>
+
+            <TurnstileWidget
+              action="forgot_password"
+              onVerify={(tok) => {
+                setTurnstileToken(tok);
+                if (tok) setCaptchaError('');
+              }}
+              resetKey={captchaResetKey}
+              className="flex justify-center"
+            />
+            {captchaError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700 text-center">
+                {captchaError}
+              </div>
+            )}
 
             <button
               type="submit"

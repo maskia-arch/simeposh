@@ -28,20 +28,27 @@ export async function POST(req: Request) {
     }
 
     let email: string | undefined;
+    let isAuthenticatedSelfResend = false;
 
     const body = await req.json().catch(() => ({}));
     if (body?.email && typeof body.email === 'string') {
       email = body.email.trim().toLowerCase();
     }
 
-    // If no email in body, try to get from logged-in session
-    if (!email) {
+    // If authenticated user matches (or no email supplied), skip CAPTCHA check for self-service resend
+    try {
       const supabase = await createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (user && user.email) {
-        email = user.email.toLowerCase();
+        const authedEmail = user.email.toLowerCase();
+        if (!email) {
+          email = authedEmail;
+          isAuthenticatedSelfResend = true;
+        } else if (email === authedEmail) {
+          isAuthenticatedSelfResend = true;
+        }
       }
-    }
+    } catch {}
 
     if (!email) {
       return NextResponse.json({ error: 'E-Mail-Adresse ist erforderlich.' }, { status: 400 });
@@ -56,12 +63,15 @@ export async function POST(req: Request) {
     }
     email = emailValidation.normalized;
 
-    const captchaRes = await verifyTurnstileToken(
-      body?.turnstileToken || body?.['cf-turnstile-response'] || req.headers.get('x-turnstile-token'),
-      ip
-    );
-    if (!captchaRes.ok) {
-      return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });
+    if (!isAuthenticatedSelfResend) {
+      const captchaRes = await verifyTurnstileToken(
+        body?.turnstileToken || body?.['cf-turnstile-response'] || req.headers.get('x-turnstile-token'),
+        ip,
+        { expectedAction: 'resend_verification' }
+      );
+      if (!captchaRes.ok) {
+        return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });
+      }
     }
 
     const ipSubnet = getIpSubnet(ip);

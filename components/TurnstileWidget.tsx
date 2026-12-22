@@ -18,6 +18,7 @@ interface TurnstileWidgetProps {
   action?: string;
   theme?: 'light' | 'dark' | 'auto';
   className?: string;
+  resetKey?: number;
 }
 
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || '';
@@ -33,9 +34,17 @@ export function TurnstileWidget({
   action,
   theme = 'light',
   className = '',
+  resetKey = 0,
 }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
+  const onVerifyRef = useRef(onVerify);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onVerifyRef.current = onVerify;
+    onExpireRef.current = onExpire;
+  }, [onVerify, onExpire]);
 
   useEffect(() => {
     if (!SITE_KEY || typeof window === 'undefined' || !containerRef.current) return;
@@ -55,14 +64,14 @@ export function TurnstileWidget({
         theme,
         action,
         appearance: 'interaction-only',
-        callback: (token: string) => onVerify(token),
+        callback: (token: string) => onVerifyRef.current(token),
         'expired-callback': () => {
-          onVerify('');
-          onExpire?.();
+          onVerifyRef.current('');
+          onExpireRef.current?.();
         },
         'error-callback': () => {
-          onVerify('');
-          onExpire?.();
+          onVerifyRef.current('');
+          onExpireRef.current?.();
         },
       });
     };
@@ -92,7 +101,17 @@ export function TurnstileWidget({
         widgetIdRef.current = null;
       }
     };
-  }, [action, theme, onVerify, onExpire]);
+  }, [action, theme]);
+
+  // Reset single-use token whenever parent increments resetKey
+  useEffect(() => {
+    if (resetKey > 0 && widgetIdRef.current && window.turnstile) {
+      onVerifyRef.current('');
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {}
+    }
+  }, [resetKey]);
 
   if (!SITE_KEY) return null;
 

@@ -93,6 +93,7 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
   const [activeTab, setActiveTab]        = useState<'crypto' | 'cash'>('crypto');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [honeypot, setHoneypot]           = useState('');
   const submittingRef = useRef(false);
   const userChoseMethodRef = useRef(false);
@@ -261,6 +262,7 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
       if (!res.ok) {
         submittingRef.current = false;
         setLoading(null);
+        setCaptchaResetKey((k) => k + 1);
         if (res.status === 422) {
           if (data.field === 'email') {
             setEmailError?.(t('checkout_email_invalid'));
@@ -361,6 +363,7 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
       if (!res.ok) {
         submittingRef.current = false;
         setLoading(null);
+        setCaptchaResetKey((k) => k + 1);
         if (res.status === 422) {
           if (data.field === 'email') {
             setEmailError?.(t('checkout_email_invalid'));
@@ -709,6 +712,7 @@ export function CryptoPaySelector({ email, items, total, cashTotal, balance, use
           <TurnstileWidget
             action="checkout"
             onVerify={setTurnstileToken}
+            resetKey={captchaResetKey}
             className="flex justify-center"
           />
         )}

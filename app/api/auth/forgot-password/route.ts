@@ -30,7 +30,8 @@ export async function POST(req: Request) {
 
     const captchaRes = await verifyTurnstileToken(
       body?.turnstileToken || body?.['cf-turnstile-response'] || req.headers.get('x-turnstile-token'),
-      ip
+      ip,
+      { expectedAction: 'forgot_password' }
     );
     if (!captchaRes.ok) {
       return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });

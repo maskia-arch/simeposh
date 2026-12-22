@@ -76,7 +76,8 @@ export async function POST(request: Request) {
     if (!userId) {
       const captchaRes = await verifyTurnstileToken(
         turnstileToken || body['cf-turnstile-response'] || request.headers.get('x-turnstile-token'),
-        clientIp
+        clientIp,
+        { expectedAction: 'support_ticket' }
       );
       if (!captchaRes.ok) {
         return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });

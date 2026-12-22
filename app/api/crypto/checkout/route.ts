@@ -118,7 +118,8 @@ export async function POST(request: Request) {
     if (coin !== 'ESIM_CASH') {
       const captchaRes = await verifyTurnstileToken(
         turnstileToken || (body as any)['cf-turnstile-response'] || request.headers.get('x-turnstile-token'),
-        clientIp
+        clientIp,
+        { expectedAction: 'checkout' }
       );
       if (!captchaRes.ok) {
         return NextResponse.json({ error: captchaRes.error || 'CAPTCHA_INVALID', code: 'CAPTCHA_FAILED' }, { status: 403 });
