@@ -365,17 +365,17 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
 
         {/* ── Speed note ── */}
         {isReal && (
-          <p className="mb-2 flex items-center justify-between gap-1.5 text-xs text-amber-200 bg-gradient-to-r from-slate-900 to-indigo-900 rounded-lg px-2.5 py-1.5 leading-tight font-semibold">
+          <div className="mb-2 flex flex-col items-start gap-0.5 text-xs text-amber-200 bg-gradient-to-r from-slate-900 to-indigo-900 rounded-lg px-2.5 py-1.5 leading-snug font-semibold">
             <span className="inline-flex items-center gap-1.5">
-              <RealUnlimitedIcon size={14} className="text-amber-300" />
+              <RealUnlimitedIcon size={14} className="text-amber-300 shrink-0" />
               <span>{t('cfg_after_limit_real')}</span>
             </span>
             {tariff.hotspot_gb && (
-              <span className="text-[11px] font-medium text-indigo-100 shrink-0">
+              <span className="text-[11px] font-medium text-indigo-100 pl-[20px]">
                 {t('cfg_hotspot_total', { gb: tariff.hotspot_gb })}
               </span>
             )}
-          </p>
+          </div>
         )}
         {!isReal && tariff.tariff_type === 'unlimited_eco' && (
           <p className="mb-2 flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 rounded-lg px-2.5 py-1 leading-tight">
@@ -384,17 +384,17 @@ export function TariffCard({ tariff, onBuy, onDetail, loading, isRecommended }: 
           </p>
         )}
         {!isReal && tariff.tariff_type === 'unlimited_pro' && (
-          <p className="mb-2 flex items-center justify-between gap-1.5 text-xs text-violet-700 bg-violet-50 rounded-lg px-2.5 py-1 leading-tight">
-            <span className="inline-flex items-center gap-1">
-              <BoltIcon size={12} className="text-violet-700" />
+          <div className="mb-2 flex flex-col items-start gap-0.5 text-xs text-violet-700 bg-violet-50 rounded-lg px-2.5 py-1.5 leading-snug">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <BoltIcon size={12} className="text-violet-700 shrink-0" />
               <span>{is10Mbps ? t('card_speed_10mbps') : (t('cfg_after_limit_pro' as any) || (isDe ? 'Nach Limit: ≥ 1 Mbps' : 'After limit: ≥ 1 Mbps'))}</span>
             </span>
             {is10Mbps && tariff.hotspot_gb && (
-              <span className="text-[11px] font-medium text-violet-600 shrink-0">
+              <span className="text-[11px] font-medium text-violet-600 pl-[18px]">
                 {t('cfg_hotspot_total', { gb: tariff.hotspot_gb })}
               </span>
             )}
-          </p>
+          </div>
         )}
 
         {/* ── Network operators & Routing Line (Differentiates same-price cards) ── */}
