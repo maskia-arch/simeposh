@@ -388,8 +388,6 @@ export interface UnlimitedClassifiable {
   dataGb?: number | null;
   name?: string | null;
   is_fixed_unlimited?: boolean | null;
-  raw_data_type?: string | number | null;
-  raw_data?: { dataType?: string | number | null } | null;
   speed_kbps?: number | null;
 }
 
@@ -407,8 +405,6 @@ export function isFixedDurationUnlimitedTariff(tariff: UnlimitedClassifiable | n
   if (isRealUnlimitedTariff(tariff)) return true;
   const type = String(tariff.tariff_type ?? tariff.tariffType ?? '').toLowerCase();
   if (!type.startsWith('unlimited')) return false;
-  const rawDt = tariff.raw_data_type ?? tariff.raw_data?.dataType;
-  if (rawDt !== undefined && rawDt !== null && String(rawDt) === '1') return true;
   const gb = Number(tariff.data_gb ?? tariff.dataGb ?? 0);
   if (Number.isFinite(gb) && gb >= 999) return true;
   const name = String(tariff.name ?? '').toLowerCase();

@@ -397,7 +397,7 @@ export async function POST(request: Request) {
       if (!t) continue;
       const isTopUp = !!line.topUpIccid;
       if (!isTopUp && !t.is_active) continue;
-      const isDayPass = isDayPassTariff(t);
+      const isDayPass = isDayPassTariff(t) && String((t as any).raw_data?.dataType ?? '') !== '1';
 
       pricingItems.push({
         packageCode: t.package_code,
@@ -569,7 +569,7 @@ export async function POST(request: Request) {
           tMap.get('TOPUP_' + line.tariffId.replace(/^TOPUP_/, ''));
         if (!t) continue;
         const isTopUp = !!line.topUpIccid;
-        const isDayPass = isDayPassTariff(t);
+        const isDayPass = isDayPassTariff(t) && String((t as any).raw_data?.dataType ?? '') !== '1';
         const periodNum = isDayPass && line.days ? line.days : null;
 
         for (let n = 0; n < line.quantity; n++) {
@@ -657,7 +657,7 @@ export async function POST(request: Request) {
         const t = tMap.get(line.tariffId) || tMap.get(line.tariffId.replace(/^TOPUP_/, '')) || tMap.get('TOPUP_' + line.tariffId.replace(/^TOPUP_/, ''));
         if (!t) continue;
         const isTopUp = !!line.topUpIccid;
-        const isDayPass = isDayPassTariff(t);
+        const isDayPass = isDayPassTariff(t) && String((t as any).raw_data?.dataType ?? '') !== '1';
         const unit = calcItem.unitPromoCents / 100;
         const periodNum = (isDayPass && line.days) ? line.days : null;
 
